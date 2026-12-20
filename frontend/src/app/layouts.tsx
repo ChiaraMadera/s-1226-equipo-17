@@ -1,3 +1,4 @@
+import { BotonCerrarSesion } from '../features/auth/BotonCerrarSesion'
 import { Link, Outlet } from 'react-router'
 
 export function AdminLayout() {
@@ -11,6 +12,9 @@ export function AdminLayout() {
           <Link to="/admin/tecnicos">Técnicos</Link>
           <Link to="/admin/configuracion">Configuración</Link>
         </nav>
+        <div style={{ marginLeft: 'auto' }}>
+          <BotonCerrarSesion />
+        </div>
       </header>
       <Outlet />
     </>
@@ -20,6 +24,10 @@ export function AdminLayout() {
 export function TecnicoLayout() {
   return (
     <div style={{ maxWidth: 480, margin: '0 auto' }}>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 'var(--espacio)' }}>
+        <strong>FieldFlow</strong>
+        <BotonCerrarSesion />
+      </header>
       <Outlet />
     </div>
   )

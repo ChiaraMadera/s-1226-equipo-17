@@ -5,6 +5,7 @@
   --color-fondo: #ffffff;
   --color-borde: #111111;
   --color-suave: #5f5f5f;
+  --color-error: #b00020; /* único color fuera de la escala de grises: errores (contraste 7:1 sobre blanco) */
   --espacio: 16px;
   --toque-minimo: 48px; /* uso con guantes */
   font-family: system-ui, sans-serif;
@@ -16,3 +17,13 @@
 body { margin: 0; }
 
 button, input, select, textarea { font: inherit; min-height: var(--toque-minimo); }
+
+/* Errores: el texto siempre explica el problema; el color solo lo refuerza. */
+.error-campo { color: var(--color-error); }
+.error-general {
+  margin: 0;
+  padding: 12px var(--espacio);
+  color: var(--color-error);
+  border: 2px solid var(--color-error);
+}
+input[aria-invalid='true'] { border: 2px solid var(--color-error); }

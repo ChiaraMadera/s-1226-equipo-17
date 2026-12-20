@@ -6,6 +6,6 @@ import { leerSesion, rutaInicial, type Rol } from '../features/auth/sesion'
 export function RequireRol({ rol, children }: { rol: Rol; children: ReactNode }) {
   const sesion = leerSesion()
   if (!sesion) return <Navigate to="/login" replace />
-  if (sesion.rol !== rol) return <Navigate to={rutaInicial(sesion.rol)} replace />
+  if (sesion.usuario.rol !== rol) return <Navigate to={rutaInicial(sesion.usuario.rol)} replace />
   return children
 }
