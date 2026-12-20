@@ -45,3 +45,10 @@ fieldflow:
   origen-secreto:
     encabezado: X-Origen-Cloudflare
     valor: ${CLOUDFLARE_SECRETO:} # vacío en local: el filtro no se aplica
+  jwt:
+    secreto: ${JWT_SECRETO:} # obligatorio, al menos 32 bytes: sin él la app no arranca
+    duracion: ${JWT_DURACION:12h} # CU-01 (propuesta): una jornada
+  admin-inicial: # se crea solo si no hay ningún usuario
+    email: ${ADMIN_INICIAL_EMAIL:}
+    nombre: ${ADMIN_INICIAL_NOMBRE:Administrador}
+    password: ${ADMIN_INICIAL_PASSWORD:}
