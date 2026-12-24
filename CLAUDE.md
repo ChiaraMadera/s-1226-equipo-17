@@ -25,7 +25,7 @@ FieldFlow es un sistema de gestión de servicios técnicos en campo (simulación
 - **Backend:** Java 21 y Spring Boot 4 (Maven): Spring Web, Spring Data JPA, Validation, Spring Security con JWT, Actuator (health check), Flyway para las migraciones y springdoc-openapi 3.x (Swagger) para documentar la API.
 - **Base de datos:** PostgreSQL. Los datos variables (atributos de la categoría y respuestas del checklist) van en columnas `JSONB`.
 - **Frontend:** una sola app en React 19 con Vite y TypeScript, armada como **PWA** (`vite-plugin-pwa`). Lint con oxlint. Usa React Router, TanStack Query para los datos del admin, react-hook-form con zod para los formularios y **Dexie** (IndexedDB) para trabajar sin conexión.
-- **Fotos:** en Cloudflare R2, nunca en la base. La base guarda solo sus datos: OT, momento `ANTES` o `DESPUES`, clave en R2 y fecha.
+- **Fotos:** nunca en la base. El celular las sube al backend (CU-12) y el backend las guarda en un almacenamiento de archivos: primero disco local, después Cloudflare R2. La base guarda solo sus datos: OT, momento `ANTES` o `DESPUES`, clave del archivo y fecha.
 - **Tests:** JUnit 5 y Spring Boot Test con Testcontainers (Postgres real) en el backend, y Vitest en el frontend.
 - **Autenticación:** token JWT con expiración. El token dura 12 horas (propuesta, CU-01).
 
@@ -140,7 +140,7 @@ src/
 - **Arranques en frío:** en los planes gratuitos, Railway duerme el servicio tras unos minutos sin tráfico y Neon apaga la base a los 5 minutos. El primer pedido después de un rato tarda más. No es un error.
 - **Memoria:** el plan gratuito de Railway da poca RAM. Limitar la JVM (por ejemplo, `-XX:MaxRAMPercentage=75`) y no cargar dependencias innecesarias.
 - **Conexión a Neon:** usar SSL (`sslmode=require`) y un pool chico de Hikari, porque la base puede estar suspendida.
-- **Fotos con R2:** el backend genera una **URL firmada** de corta duración y el celular sube la foto directo a R2. Las credenciales de R2 viven solo en el backend.
+- **Fotos con R2:** el celular sube cada foto al backend (`PUT /api/mis-ordenes/{id}/fotos/{fotoId}`, multipart, CU-12) y el backend la guarda en R2. El administrador las ve a través del backend (`GET /api/fotos/{id}/archivo`, CU-08). Las credenciales de R2 viven solo en el backend.
 - **Protección de la API:**
   - La protección real es el **JWT**: sin token válido no se accede a nada, salvo el login.
   - **Ninguna regla garantiza que los pedidos vengan solo del frontend**, porque `Origin` y CORS se pueden imitar fuera del navegador. CORS se configura igual, permitiendo solo el dominio del front.
@@ -187,15 +187,16 @@ src/
 - **Iniciar sesión:** requiere conexión. Lo ya descargado se puede usar sin señal.
 - **Ejecutar una OT:** todo pasa en el celular. Cada cambio se guarda al momento, y si se cierra la app, al volver se retoma en el mismo paso.
 - **Identificadores y horas:** las fotos llevan un UUID generado en el celular. Las horas (`ocurridoEn`, `respondidoEn`, `capturadaEn`, `finalizadaEn`) son las del celular.
-- **Orden de envío por OT, siempre igual:** 1) inicio, 2) respuestas, 3) observaciones, 4) fotos, 5) finalización. Si un paso falla, no se envían los siguientes de esa OT. Las OT se envían de la más antigua a la más reciente.
+- **Orden de envío por OT, siempre igual:** 1) inicio, 2) respuestas, 3) observaciones, 4) fotos, 5) finalización (CU-12 agrega notas de voz y firma, que son propuesta). Si un paso falla, no se envían los siguientes de esa OT. Las OT se envían de la más antigua a la más reciente.
 - **Envíos repetidos:** todos los envíos son **idempotentes**. Repetirlos no duplica ni cambia nada.
 - **Evidencia mínima (RN-01):** el servidor vuelve a validarla al finalizar y, si falta algo, responde `409 EVIDENCIA_INCOMPLETA` con la lista `faltantes`.
 - **Estados locales de cada OT:** "Pendiente de subir", "Sincronizada", "Con conflicto" y "Con error". Ante un `401` la app pausa los envíos y pide iniciar sesión, **sin borrar nada**. Ante un `403 ORDEN_NO_ASIGNADA` marca la OT con conflicto y conserva la evidencia.
-- **Fotos:** se guardan en JPEG, comprimidas en el celular a un máximo de 1 MB y 1600 px, con un tope de 10 por momento (propuesta). Se suben a R2 después de los datos de la OT.
+- **Observaciones:** el celular limita a 1000 caracteres (CU-11) y el servidor acepta hasta 2000 (CU-12).
+- **Fotos:** se guardan en JPEG, comprimidas en el celular a un máximo de 1 MB y 1600 px, con un tope de 10 por momento (propuesta). Se suben al backend después de los datos de la OT.
 
 ## Pantallas (según los issues)
 - **Login:** email y contraseña, con el botón "Ingresar". El `ADMIN` va al listado de OT y el `TECNICO` a "Mis OT".
-- **Crear OT:** asistente de **3 pasos**: equipo (cliente → sede → equipo), servicio (tipo, fecha e instrucciones) y técnico opcional con resumen.
+- **Crear OT:** formulario de **una sola pantalla** con tres secciones (CU-06): equipo (cliente → sede → equipo), servicio (tipo, fecha e instrucciones) y técnico opcional. El número de la OT se muestra después de crearla ("OT #N creada").
 - **Ejecutar OT:** asistente de **7 pasos**: inicio → fotos de antes → checklist → fotos de después → observaciones (opciones frecuentes más texto) → conformidad → resumen y cierre.
 - **Wireframes de referencia:** están en `docs/wireframes-fieldflow/wireframes/` (empezar por `index.html`) y son de baja fidelidad. Cada pantalla indica el CU del que sale. Si un wireframe no coincide con un issue, manda el issue.
 - **Propuestas:** `docs/wireframes-fieldflow/propuestas/` tiene ideas que no están en ningún issue (despacho, QR, notas de voz, firma, etc.). No implementarlas salvo que se cree un issue para eso.
