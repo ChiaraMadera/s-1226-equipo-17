@@ -248,6 +248,17 @@ class TecnicoIntegrationTest {
 
     // --- 404, 401, 403 ---
 
+    /** CU-02 S6 B: un id que no es UUID no es un 500. */
+    @Test
+    void idQueNoEsUuidDa400ValorInvalido() throws Exception {
+        JsonNode r = leer(conAdmin(get("/api/tecnicos/abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("VALIDACION"))
+                .andExpect(jsonPath("$.mensaje").value("El valor no es válido."))
+                .andExpect(jsonPath("$.campos.id").value("El valor no es válido.")));
+        assertThat(Set.copyOf(r.get("campos").propertyNames())).isEqualTo(Set.of("id"));
+    }
+
     @Test
     void idDeAdministradorOInexistenteDa404EnTodasLasRutas() throws Exception {
         for (UUID id : List.of(beto.getId(), UUID.randomUUID())) {

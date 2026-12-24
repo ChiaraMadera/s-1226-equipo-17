@@ -14,6 +14,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /** Traduce cualquier excepción al formato ErrorApi. Los controllers no arman errores a mano. */
@@ -34,6 +35,16 @@ public class ManejadorErrores {
                 .forEach(e -> campos.putIfAbsent(e.getField(), e.getDefaultMessage()));
         String mensaje = campos.values().stream().findFirst().orElse("Hay datos inválidos.");
         return ResponseEntity.badRequest().body(new ErrorApi("VALIDACION", mensaje, campos));
+    }
+
+    /**
+     * Un parámetro de ruta o de consulta que no se puede convertir a su tipo (por ejemplo /api/sedes/abc o
+     * activo=abc). El texto no lo define ningún issue (CU-02 S6 B).
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<ErrorApi> parametroInvalido(MethodArgumentTypeMismatchException ex) {
+        String mensaje = "El valor no es válido.";
+        return ResponseEntity.badRequest().body(new ErrorApi("VALIDACION", mensaje, Map.of(ex.getName(), mensaje)));
     }
 
     /** La OT cambió desde que se abrió (@Version distinta). */
