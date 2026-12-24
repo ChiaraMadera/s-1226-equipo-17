@@ -7,7 +7,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-/** Cliente (CU-02). Por ahora solo lo usan las sedes (CU-03); el CRUD llega con CU-02. */
+/** Cliente (CU-02). Las sedes (CU-03) cuelgan de él. */
 @Entity
 @Table(name = "clientes")
 public class Cliente {
@@ -32,11 +32,17 @@ public class Cliente {
 
     public Cliente(String nombre, String email, String telefono) {
         this.id = UUID.randomUUID();
+        actualizarDatos(nombre, email, telefono);
+    }
+
+    /** PUT reemplaza todos los datos; el estado no se toca. */
+    public void actualizarDatos(String nombre, String email, String telefono) {
         this.nombre = nombre;
         this.email = email;
         this.telefono = telefono;
     }
 
+    /** Baja lógica; si ya estaba de baja no cambia nada. */
     public void darDeBaja() {
         this.activo = false;
     }
