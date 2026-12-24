@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { mensajeDeError } from '../../api/errores'
 import type { DatosTecnico } from './esquemaTecnico'
-import { paginaEnRango } from './paginaEnRango'
+import { paginaEnRango } from '../../shared/paginacion/paginaEnRango'
 import type { Tecnico } from './tecnicosApi'
 import { TecnicoForm } from './TecnicoForm'
 import { useDarDeBajaTecnico, useGuardarTecnico, useTecnicos } from './useTecnicos'

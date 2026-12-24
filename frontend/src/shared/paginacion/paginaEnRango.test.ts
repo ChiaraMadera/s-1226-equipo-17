@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { paginaEnRango } from './paginaEnRango'
 
-describe('paginaEnRango (CU-05, S7 R3-001/R4-001)', () => {
+describe('paginaEnRango (CU-05 y CU-02)', () => {
   it('21 técnicos: tras dar de baja al único de la página 2 vuelve a la página 1 (índice 0)', () => {
     // Quedan 20 técnicos: totalPaginas pasa de 2 a 1 y la página 1 (índice) quedó vacía.
     expect(paginaEnRango(1, 1)).toBe(0)

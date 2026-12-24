@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate } from 'react-router'
 import { LoginPage } from '../features/auth/LoginPage'
-import { SedesClientePage } from '../features/clientes/SedesClientePage'
+import { ClienteDetallePage } from '../features/clientes/ClienteDetallePage'
+import { ClientesPage } from '../features/clientes/ClientesPage'
 import { TecnicosPage } from '../features/tecnicos/TecnicosPage'
 import { Pendiente } from '../shared/components/Pendiente'
 import { Inicio } from './Inicio'
@@ -20,9 +21,8 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="ordenes" replace /> },
       { path: 'ordenes', element: <Pendiente titulo="Órdenes de trabajo" cu="CU-06, CU-07, CU-08" /> },
-      { path: 'clientes', element: <Pendiente titulo="Clientes" cu="CU-02, CU-03, CU-04, CU-09" /> },
-      // Temporal (CU-03): las sedes pasan al detalle del cliente cuando exista CU-02.
-      { path: 'clientes/:clienteId/sedes', element: <SedesClientePage /> },
+      { path: 'clientes', element: <ClientesPage /> },
+      { path: 'clientes/:clienteId', element: <ClienteDetallePage /> },
       { path: 'tecnicos', element: <TecnicosPage /> },
       { path: 'configuracion', element: <Pendiente titulo="Configuración" cu="CU-13, CU-14" /> },
     ],
