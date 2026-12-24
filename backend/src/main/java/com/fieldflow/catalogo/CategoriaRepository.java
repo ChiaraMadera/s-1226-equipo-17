@@ -7,10 +7,12 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 
 public interface CategoriaRepository extends JpaRepository<Categoria, UUID> {
 
@@ -23,9 +25,11 @@ public interface CategoriaRepository extends JpaRepository<Categoria, UUID> {
 
     /**
      * La categoría para editarla o darla de baja, con bloqueo de escritura (SELECT ... FOR UPDATE) hasta el fin de la
-     * transacción: otra edición o baja de la misma categoría espera y después trabaja sobre lo que se guardó.
+     * transacción: otra edición o baja de la misma categoría espera y después trabaja sobre lo que se guardó. La espera
+     * tiene un tope de 5 segundos para no retener el hilo ni la conexión si quien tiene el bloqueo se traba.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "5000"))
     @Query("select c from Categoria c where c.id = :id")
     Optional<Categoria> buscarParaModificar(@Param("id") UUID id);
 

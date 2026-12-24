@@ -26,8 +26,9 @@ import jakarta.persistence.Version;
 /**
  * Categoría de equipo (CU-13) con los datos que se guardan de cada equipo. Las reglas de cómo se aplica la lista
  * de datos al crear y editar están en {@link #definirAtributos(List)}. {@code version} es null mientras no se
- * guardó: así Spring Data la inserta sin buscarla antes, y una copia vieja no puede guardarse encima de un cambio
- * posterior (409 CONFLICTO_VERSION).
+ * guardó: así Spring Data la inserta sin buscarla antes. Las ediciones y bajas concurrentes las ordena el bloqueo de
+ * {@link CategoriaRepository#buscarParaModificar}; {@code @Version} es solo un respaldo y detecta una copia vieja
+ * cuando cambió la fila de la categoría (nombre o estado), no cuando solo cambiaron sus datos.
  */
 @Entity
 @Table(name = "categorias")
