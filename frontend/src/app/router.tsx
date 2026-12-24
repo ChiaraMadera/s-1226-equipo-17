@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router'
 import { LoginPage } from '../features/auth/LoginPage'
+import { TecnicosPage } from '../features/tecnicos/TecnicosPage'
 import { Pendiente } from '../shared/components/Pendiente'
 import { Inicio } from './Inicio'
 import { AdminLayout, TecnicoLayout } from './layouts'
@@ -19,7 +20,7 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="ordenes" replace /> },
       { path: 'ordenes', element: <Pendiente titulo="Órdenes de trabajo" cu="CU-06, CU-07, CU-08" /> },
       { path: 'clientes', element: <Pendiente titulo="Clientes" cu="CU-02, CU-03, CU-04, CU-09" /> },
-      { path: 'tecnicos', element: <Pendiente titulo="Técnicos" cu="CU-05" /> },
+      { path: 'tecnicos', element: <TecnicosPage /> },
       { path: 'configuracion', element: <Pendiente titulo="Configuración" cu="CU-13, CU-14" /> },
     ],
   },
