@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,7 +44,8 @@ import tools.jackson.databind.ObjectMapper;
  * Criterios de aceptación de CU-13 (issue #13) y reglas de edición de la lista de datos. Quedan fuera los que
  * dependen de equipos (CU-04: CATEGORIA_CON_EQUIPOS, valores guardados en equipos, "no se ofrece al crear equipos")
  * y de OT (CU-14: checklist y fotos mínimas). Las categorías de ejemplo se prueban en
- * {@link CategoriasDeEjemploIntegrationTest}, porque acá cada test empieza sin categorías.
+ * {@link CategoriasDeEjemploIntegrationTest}. Acá cada test empieza sin otras categorías y con las de ejemplo
+ * apartadas (de baja, sin borrarlas); al terminar se restauran ({@link CategoriasDeEjemplo}).
  */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
@@ -73,12 +75,18 @@ class CategoriaIntegrationTest {
 
     @BeforeEach
     void cargarDatos() throws Exception {
-        jdbc.update("delete from atributos_categoria");
-        jdbc.update("delete from categorias");
+        CategoriasDeEjemplo.borrarLasDemas(jdbc);
+        CategoriasDeEjemplo.apartar(jdbc);
         usuarios.deleteAll();
         usuarios.save(new Usuario("Beto Admin", "beto@empresa.com", passwordEncoder.encode(PASSWORD), Rol.ADMIN));
         usuarios.save(new Usuario("Ana Pérez", "ana@empresa.com", passwordEncoder.encode(PASSWORD), Rol.TECNICO));
         tokenAdmin = tokenDe("beto@empresa.com");
+    }
+
+    @AfterEach
+    void restaurarEjemplos() {
+        CategoriasDeEjemplo.borrarLasDemas(jdbc);
+        CategoriasDeEjemplo.restaurar(jdbc);
     }
 
     private String tokenDe(String email) throws Exception {
@@ -156,6 +164,13 @@ class CategoriaIntegrationTest {
         return nombres(pagina.get("contenido"));
     }
 
+    /** Los nombres de la página sin las categorías de ejemplo (apartadas: aparecen con activo=false). */
+    private static List<String> nombresEnListaSinEjemplos(JsonNode pagina) {
+        return pagina.get("contenido").valueStream()
+                .filter(n -> !CategoriasDeEjemplo.esDeEjemplo(n.get("id").asString()))
+                .map(n -> n.get("nombre").asString()).toList();
+    }
+
     private static List<Integer> posiciones(JsonNode categoria) {
         return categoria.get("atributos").valueStream().map(n -> n.get("posicion").asInt()).toList();
     }
@@ -171,8 +186,16 @@ class CategoriaIntegrationTest {
         return d;
     }
 
+    /** Sin contar las categorías de ejemplo. */
     private long cantidadCategorias() {
-        return jdbc.queryForObject("select count(*) from categorias", Long.class);
+        return jdbc.queryForObject("select count(*) from categorias where id not in (" + CategoriasDeEjemplo.IDS
+                + ")", Long.class);
+    }
+
+    /** Filas de datos de la categoría, también las dadas de baja. */
+    private long filasDeDatos(String categoriaId) {
+        return jdbc.queryForObject("select count(*) from atributos_categoria where categoria_id = ?::uuid",
+                Long.class, categoriaId);
     }
 
     private void esValidacion(Map<String, Object> pedido, String campo, String mensaje) throws Exception {
@@ -441,8 +464,9 @@ class CategoriaIntegrationTest {
         String id = crear(categoria("Maquinaria pesada", horometro(), combustible())).get("id").asString();
         conAdmin(put(RUTA + "/" + id), Map.of("nombre", "Maquinaria pesada")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.atributos").isEmpty());
-        assertThat(jdbc.queryForObject("select count(*) from atributos_categoria where activo", Long.class)).isZero();
-        assertThat(jdbc.queryForObject("select count(*) from atributos_categoria", Long.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from atributos_categoria where activo and categoria_id = ?::uuid",
+                Long.class, id)).isZero();
+        assertThat(filasDeDatos(id)).isEqualTo(2);
     }
 
     /** Un elemento con id modifica ese dato (nombre, unidad, opciones, obligatorio) y el orden es el de la lista. */
@@ -471,7 +495,7 @@ class CategoriaIntegrationTest {
                 .andExpect(jsonPath("$.atributos[1].posicion").value(2)));
         assertThat(editada.get("atributos").get(0).get("opciones")).hasSize(2);
         assertThat(consultar(id)).isEqualTo(editada);
-        assertThat(jdbc.queryForObject("select count(*) from atributos_categoria", Long.class)).isEqualTo(2);
+        assertThat(filasDeDatos(id)).isEqualTo(2);
     }
 
     @Test
@@ -483,6 +507,7 @@ class CategoriaIntegrationTest {
                 .andExpect(status().isOk()));
         assertThat(idDe(editada, 0)).isNotEqualTo(idDe(creada, 0));
         assertThat(editada.get("atributos").get(0).get("tipoDato").asString()).isEqualTo("LISTA");
+        assertThat(filasDeDatos(id)).isEqualTo(2);
     }
 
     /** Decisión de diseño (el issue no lo dice): el id de un dato quitado de esta categoría lo vuelve a activar. */
@@ -501,6 +526,66 @@ class CategoriaIntegrationTest {
         assertThat(posiciones(editada)).containsExactly(1, 2);
     }
 
+    /**
+     * S7 C: reintentar el mismo PUT (por ejemplo, tras perder la respuesta) deja la categoría igual: el dato nuevo
+     * sin id se reconoce por nombre y tipo, no se crea otro ni queda uno de baja.
+     */
+    @Test
+    void repetirElMismoPutDejaLaCategoriaIgualConLosMismosIds() throws Exception {
+        JsonNode creada = crear(categoria("Maquinaria pesada", horometro()));
+        String id = creada.get("id").asString();
+        Map<String, Object> pedido = categoria("Maquinaria pesada", comoPedido(creada.get("atributos").get(0)),
+                texto("Ubicación"), combustible());
+
+        JsonNode primera = leer(conAdmin(put(RUTA + "/" + id), pedido).andExpect(status().isOk()));
+        JsonNode segunda = leer(conAdmin(put(RUTA + "/" + id), pedido).andExpect(status().isOk()));
+
+        assertThat(segunda).isEqualTo(primera);
+        assertThat(nombres(segunda.get("atributos"))).containsExactly("Horómetro", "Ubicación", "Combustible");
+        assertThat(filasDeDatos(id)).isEqualTo(3);
+        assertThat(consultar(id)).isEqualTo(primera);
+    }
+
+    /**
+     * S7 C: un dato sin id con el nombre (sin distinguir mayúsculas) y el tipo de uno que se había quitado reutiliza
+     * ese dato: conserva su id, vuelve a estar activo y toma posición, unidad, opciones y obligatorio del pedido.
+     */
+    @Test
+    void unDatoSinIdConNombreYTipoDeUnoQuitadoLoReutilizaYLoReactiva() throws Exception {
+        JsonNode creada = crear(categoria("Maquinaria pesada", horometro(), combustible()));
+        String id = creada.get("id").asString();
+        String horometroId = idDe(creada, 0);
+        Map<String, Object> combustible = comoPedido(creada.get("atributos").get(1));
+        conAdmin(put(RUTA + "/" + id), categoria("Maquinaria pesada", combustible)).andExpect(status().isOk());
+
+        JsonNode editada = leer(conAdmin(put(RUTA + "/" + id), categoria("Maquinaria pesada", combustible,
+                dato(null, "HORÓMETRO", "NUMERO", "horas", null, false))).andExpect(status().isOk()));
+
+        assertThat(idDe(editada, 1)).isEqualTo(horometroId);
+        assertThat(editada.get("atributos").get(1).get("nombre").asString()).isEqualTo("HORÓMETRO");
+        assertThat(editada.get("atributos").get(1).get("unidad").asString()).isEqualTo("horas");
+        assertThat(editada.get("atributos").get(1).get("obligatorio").asBoolean()).isFalse();
+        assertThat(posiciones(editada)).containsExactly(1, 2);
+        assertThat(filasDeDatos(id)).isEqualTo(2);
+    }
+
+    /** S7 C: un dato que el pedido referencia por su id no se reutiliza para un dato nuevo con su nombre anterior. */
+    @Test
+    void unDatoReferenciadoPorIdNoSeReutilizaParaOtroNuevoConSuNombre() throws Exception {
+        JsonNode creada = crear(categoria("Maquinaria pesada", texto("Ubicación")));
+        String id = creada.get("id").asString();
+        String ubicacionId = idDe(creada, 0);
+
+        JsonNode editada = leer(conAdmin(put(RUTA + "/" + id), categoria("Maquinaria pesada",
+                dato(ubicacionId, "Sector", "TEXTO", null, null, false), texto("Ubicación")))
+                .andExpect(status().isOk()));
+
+        assertThat(nombres(editada.get("atributos"))).containsExactly("Sector", "Ubicación");
+        assertThat(idDe(editada, 0)).isEqualTo(ubicacionId);
+        assertThat(idDe(editada, 1)).isNotEqualTo(ubicacionId);
+        assertThat(filasDeDatos(id)).isEqualTo(2);
+    }
+
     /** CA: cambiar el tipo de un dato ya creado → 409 ATRIBUTO_TIPO_NO_EDITABLE. */
     @Test
     void cambiarElTipoDeUnDatoYaCreadoDa409YNoCambiaNada() throws Exception {
@@ -514,7 +599,7 @@ class CategoriaIntegrationTest {
                 .andExpect(jsonPath("$.codigo").value("ATRIBUTO_TIPO_NO_EDITABLE"))
                 .andExpect(jsonPath("$.mensaje").value("No se puede cambiar el tipo de un dato ya creado."));
         assertThat(consultar(id)).isEqualTo(creada);
-        assertThat(jdbc.queryForObject("select count(*) from atributos_categoria", Long.class)).isEqualTo(2);
+        assertThat(filasDeDatos(id)).isEqualTo(2);
     }
 
     /** CA: id de un dato de otra categoría → 404 ATRIBUTO_NO_ENCONTRADO con el id en el mensaje. */
@@ -557,7 +642,7 @@ class CategoriaIntegrationTest {
 
         assertThat(nombresEnLista(leer(conAdmin(get(RUTA))))).containsExactly("Bombas");
         assertThat(nombresEnLista(leer(conAdmin(get(RUTA).param("activo", "true"))))).containsExactly("Bombas");
-        assertThat(nombresEnLista(leer(conAdmin(get(RUTA).param("activo", "false")))))
+        assertThat(nombresEnListaSinEjemplos(leer(conAdmin(get(RUTA).param("activo", "false")))))
                 .containsExactly("Maquinaria pesada");
         conAdmin(get(RUTA + "/" + maquinaria)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.activo").value(false))

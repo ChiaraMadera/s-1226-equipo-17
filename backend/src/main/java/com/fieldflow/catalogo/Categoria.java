@@ -3,11 +3,13 @@ package com.fieldflow.catalogo;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
 
@@ -19,10 +21,13 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 /**
  * Categoría de equipo (CU-13) con los datos que se guardan de cada equipo. Las reglas de cómo se aplica la lista
- * de datos al crear y editar están en {@link #definirAtributos(List)}.
+ * de datos al crear y editar están en {@link #definirAtributos(List)}. {@code version} es null mientras no se
+ * guardó: así Spring Data la inserta sin buscarla antes, y una copia vieja no puede guardarse encima de un cambio
+ * posterior (409 CONFLICTO_VERSION).
  */
 @Entity
 @Table(name = "categorias")
@@ -36,6 +41,9 @@ public class Categoria {
 
     @Column(nullable = false)
     private boolean activo = true;
+
+    @Version
+    private Long version;
 
     /** Todos los datos, también los dados de baja. */
     @OneToMany(mappedBy = "categoria", cascade = CascadeType.ALL)
@@ -61,6 +69,11 @@ public class Categoria {
      * el orden de los datos. Se valida todo antes de cambiar nada: un {@code id} que no es de esta categoría da 404
      * ATRIBUTO_NO_ENCONTRADO y cambiar el tipo de un dato ya creado da 409 ATRIBUTO_TIPO_NO_EDITABLE. El {@code id}
      * de un dato de esta categoría que estaba dado de baja lo vuelve a activar.
+     * <p>
+     * Reintento (S7 C): un elemento sin {@code id} con el mismo nombre (recortado, sin distinguir mayúsculas) y el
+     * mismo tipo que un dato de esta categoría que el pedido no referencia por {@code id} reutiliza ese dato (prefiere
+     * uno activo): conserva su id, se reactiva y toma posición, unidad, opciones y obligatorio del pedido. Así repetir
+     * el mismo PUT deja la categoría igual. Con otro tipo se crea uno nuevo.
      */
     private void definirAtributos(List<DefinicionAtributo> datos) {
         Map<UUID, AtributoCategoria> propios = new HashMap<>();
@@ -80,18 +93,48 @@ public class Categoria {
             }
         }
 
-        Set<UUID> pedidos = new HashSet<>();
-        datos.forEach(d -> pedidos.add(d.id()));
-        atributos.stream().filter(a -> !pedidos.contains(a.getId())).forEach(AtributoCategoria::darDeBaja);
-        int posicion = 1;
-        for (DefinicionAtributo dato : datos) {
-            if (dato.id() == null) {
+        List<AtributoCategoria> elegidos = elegirExistentes(datos, propios);
+        atributos.stream().filter(a -> !elegidos.contains(a)).forEach(AtributoCategoria::darDeBaja);
+        for (int i = 0; i < datos.size(); i++) {
+            DefinicionAtributo dato = datos.get(i);
+            AtributoCategoria existente = elegidos.get(i);
+            int posicion = i + 1;
+            if (existente == null) {
                 atributos.add(new AtributoCategoria(this, dato, posicion));
             } else {
-                propios.get(dato.id()).actualizar(dato, posicion);
+                existente.actualizar(dato, posicion);
             }
-            posicion++;
         }
+    }
+
+    /**
+     * Para cada elemento pedido, el dato existente que le corresponde, o null si hay que crear uno: por {@code id}, o
+     * sin {@code id} por nombre y tipo entre los que el pedido no referencia por {@code id} (cada uno una sola vez).
+     */
+    private List<AtributoCategoria> elegirExistentes(List<DefinicionAtributo> datos,
+            Map<UUID, AtributoCategoria> propios) {
+        Set<UUID> referenciados = datos.stream().map(DefinicionAtributo::id).filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        List<AtributoCategoria> libres = new ArrayList<>(atributos.stream()
+                .filter(a -> !referenciados.contains(a.getId()))
+                .sorted(Comparator.comparing((AtributoCategoria a) -> !a.isActivo())).toList());
+        List<AtributoCategoria> elegidos = new ArrayList<>();
+        for (DefinicionAtributo dato : datos) {
+            if (dato.id() != null) {
+                elegidos.add(propios.get(dato.id()));
+                continue;
+            }
+            AtributoCategoria mismo = libres.stream()
+                    .filter(a -> a.getTipoDato() == dato.tipo() && clave(a.getNombre()).equals(clave(dato.nombre())))
+                    .findFirst().orElse(null);
+            libres.remove(mismo);
+            elegidos.add(mismo);
+        }
+        return elegidos;
+    }
+
+    private static String clave(String nombre) {
+        return nombre.strip().toLowerCase(Locale.ROOT);
     }
 
     /** Baja lógica; si ya estaba de baja no cambia nada. */

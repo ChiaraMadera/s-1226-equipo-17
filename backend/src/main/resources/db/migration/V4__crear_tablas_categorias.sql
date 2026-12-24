@@ -1,8 +1,10 @@
 -- CU-13: categorías de equipo y los datos (atributos) que define cada una. Baja lógica en las dos tablas.
+-- version: control optimista de JPA (@Version), como red de seguridad del bloqueo al editar y dar de baja.
 CREATE TABLE categorias (
     id        UUID        PRIMARY KEY,
     nombre    VARCHAR(80) NOT NULL,
     activo    BOOLEAN     NOT NULL DEFAULT TRUE,
+    version   BIGINT      NOT NULL DEFAULT 0,
     creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

@@ -55,11 +55,12 @@ public class CategoriaService {
     /**
      * PUT reemplaza el nombre y la lista de datos ({@link Categoria#actualizar}); el estado no se toca. El nombre se
      * verifica antes de cambiar la entidad: la consulta vaciaría los cambios a la base y chocaría con el índice
-     * único. Si algo falla, la transacción se deshace y no cambia nada.
+     * único. Si algo falla, la transacción se deshace y no cambia nada. La categoría se carga bloqueada: una edición
+     * o baja simultánea de la misma categoría espera a que esta termine.
      */
     @Transactional
     public CategoriaResponse editar(UUID id, CategoriaRequest pedido) {
-        Categoria categoria = buscarCategoria(id);
+        Categoria categoria = buscarParaModificar(id);
         verificarNombreLibre(pedido.nombre(), categoria);
         categoria.actualizar(pedido.nombre(), definiciones(pedido));
         return CategoriaResponse.de(guardar(categoria));
@@ -93,10 +94,13 @@ public class CategoriaService {
         return new NegocioException(HttpStatus.CONFLICT, "CATEGORIA_DUPLICADA", "Ya existe una categoría con ese nombre.");
     }
 
-    /** Baja lógica; si ya estaba de baja no cambia nada. No se da de baja una categoría con equipos activos. */
+    /**
+     * Baja lógica; si ya estaba de baja no cambia nada. No se da de baja una categoría con equipos activos. La
+     * categoría se carga bloqueada, como en {@link #editar}.
+     */
     @Transactional
     public void darDeBaja(UUID id) {
-        Categoria categoria = buscarCategoria(id);
+        Categoria categoria = buscarParaModificar(id);
         if (equiposActivos(id) > 0) {
             throw new NegocioException(HttpStatus.CONFLICT, "CATEGORIA_CON_EQUIPOS",
                     "No se puede dar de baja: la categoría tiene equipos activos.");
@@ -120,8 +124,15 @@ public class CategoriaService {
     }
 
     private Categoria buscarCategoria(UUID id) {
-        return categorias.findById(id).orElseThrow(() -> new NegocioException(HttpStatus.NOT_FOUND,
-                "CATEGORIA_NO_ENCONTRADA", "La categoría no existe."));
+        return categorias.findById(id).orElseThrow(CategoriaService::categoriaNoEncontrada);
+    }
+
+    private Categoria buscarParaModificar(UUID id) {
+        return categorias.buscarParaModificar(id).orElseThrow(CategoriaService::categoriaNoEncontrada);
+    }
+
+    private static NegocioException categoriaNoEncontrada() {
+        return new NegocioException(HttpStatus.NOT_FOUND, "CATEGORIA_NO_ENCONTRADA", "La categoría no existe.");
     }
 
     private static List<DefinicionAtributo> definiciones(CategoriaRequest pedido) {

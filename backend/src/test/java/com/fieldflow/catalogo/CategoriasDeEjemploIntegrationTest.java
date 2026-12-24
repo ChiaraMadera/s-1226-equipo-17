@@ -11,12 +11,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 import java.util.Map;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -32,19 +35,19 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * CU-13 S3: "El sistema trae categorías de ejemplo, que se pueden editar y dar de baja" (V5). La propiedad de
- * {@code @SpringBootTest} solo sirve para tener un contexto propio, con su base recién migrada: otros tests
- * ({@link CategoriaIntegrationTest}) borran las categorías del contexto compartido.
+ * CU-13 S3: "El sistema trae categorías de ejemplo, que se pueden editar y dar de baja" (V5). Comparte la base con
+ * los demás tests, que no borran las categorías de ejemplo ({@link CategoriasDeEjemplo}). Empieza sin otras
+ * categorías y al terminar deja las de ejemplo como en V5.
  */
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest(properties = "fieldflow.test.contexto=categorias-de-ejemplo")
+@SpringBootTest
 @AutoConfigureMockMvc
 class CategoriasDeEjemploIntegrationTest {
 
     private static final String PASSWORD = "secreto-123";
     private static final String RUTA = "/api/categorias";
-    private static final String MAQUINARIA = "0c13a000-0000-4000-8000-000000000001";
-    private static final String CLIMATIZACION = "0c13a000-0000-4000-8000-000000000002";
+    private static final String MAQUINARIA = CategoriasDeEjemplo.MAQUINARIA;
+    private static final String CLIMATIZACION = CategoriasDeEjemplo.CLIMATIZACION;
 
     @Autowired
     MockMvc mvc;
@@ -52,10 +55,30 @@ class CategoriasDeEjemploIntegrationTest {
     UsuarioRepository usuarios;
     @Autowired
     PasswordEncoder passwordEncoder;
+    @Autowired
+    JdbcTemplate jdbc;
 
     private final ObjectMapper json = new ObjectMapper();
 
     private String tokenAdmin;
+
+    @BeforeEach
+    void cargarDatos() throws Exception {
+        CategoriasDeEjemplo.borrarLasDemas(jdbc);
+        CategoriasDeEjemplo.restaurar(jdbc);
+        usuarios.deleteAll();
+        usuarios.save(new Usuario("Beto Admin", "beto@empresa.com", passwordEncoder.encode(PASSWORD), Rol.ADMIN));
+        MvcResult login = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("email", "beto@empresa.com", "password", PASSWORD))))
+                .andExpect(status().isOk()).andReturn();
+        tokenAdmin = json.readTree(login.getResponse().getContentAsString()).get("token").asString();
+    }
+
+    /** Lo que se editó y se dio de baja vuelve a quedar como en V5, para los demás tests. */
+    @AfterEach
+    void restaurarEjemplos() {
+        CategoriasDeEjemplo.restaurar(jdbc);
+    }
 
     private ResultActions conAdmin(MockHttpServletRequestBuilder pedido) throws Exception {
         return mvc.perform(pedido.header("Authorization", "Bearer " + tokenAdmin));
@@ -71,12 +94,6 @@ class CategoriasDeEjemploIntegrationTest {
 
     @Test
     void lasCategoriasDeEjemploExistenTrasLasMigracionesYSePuedenEditarYDarDeBaja() throws Exception {
-        usuarios.save(new Usuario("Beto Admin", "beto@empresa.com", passwordEncoder.encode(PASSWORD), Rol.ADMIN));
-        MvcResult login = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("email", "beto@empresa.com", "password", PASSWORD))))
-                .andExpect(status().isOk()).andReturn();
-        tokenAdmin = json.readTree(login.getResponse().getContentAsString()).get("token").asString();
-
         JsonNode lista = leer(conAdmin(get(RUTA)).andExpect(status().isOk()));
         assertThat(lista.get("contenido").valueStream().map(n -> n.get("nombre").asString()).toList())
                 .containsExactly("Climatización", "Maquinaria pesada");
@@ -113,11 +130,11 @@ class CategoriasDeEjemploIntegrationTest {
         // Se pueden editar (el pedido que arma la pantalla con lo recibido) y dar de baja como cualquier otra.
         Map<String, Object> pedido = json.convertValue(maquinaria, Map.class);
         pedido.put("nombre", "Maquinaria pesada y vial");
-        conAdmin(put(RUTA + "/" + MAQUINARIA).contentType(MediaType.APPLICATION_JSON)
+        JsonNode editada = leer(conAdmin(put(RUTA + "/" + MAQUINARIA).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(pedido)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.nombre").value("Maquinaria pesada y vial"))
-                .andExpect(jsonPath("$.atributos[0].id").value(maquinaria.get("atributos").get(0).get("id").asString()));
+                .andExpect(jsonPath("$.nombre").value("Maquinaria pesada y vial")));
+        assertThat(editada.get("atributos")).isEqualTo(maquinaria.get("atributos"));
         conAdmin(delete(RUTA + "/" + CLIMATIZACION)).andExpect(status().isNoContent());
         JsonNode despues = leer(conAdmin(get(RUTA)));
         assertThat(despues.get("contenido").valueStream().map(n -> n.get("nombre").asString()).toList())

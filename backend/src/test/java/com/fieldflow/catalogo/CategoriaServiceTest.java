@@ -45,7 +45,7 @@ class CategoriaServiceTest {
     @Test
     void editarTraduceElIndiceUnicoDeNombreA409CategoriaDuplicada() {
         Categoria existente = new Categoria("Vieja", List.of());
-        when(categorias.findById(any())).thenReturn(Optional.of(existente));
+        when(categorias.buscarParaModificar(any())).thenReturn(Optional.of(existente));
         when(categorias.saveAndFlush(any())).thenThrow(
                 violacion("duplicate key value violates unique constraint \"categorias_nombre_activo_unico\""));
 
