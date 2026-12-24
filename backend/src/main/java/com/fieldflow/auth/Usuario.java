@@ -53,6 +53,17 @@ public class Usuario {
         this.activo = false;
     }
 
+    /** CU-05: reemplaza nombre y email (el email se guarda normalizado, igual que al crear). */
+    void actualizarDatos(String nombre, String email) {
+        this.nombre = nombre;
+        this.email = normalizarEmail(email);
+    }
+
+    /** CU-05: recibe el hash ya calculado; la contraseña en texto plano nunca llega a la entidad. */
+    void cambiarPasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
+    }
+
     public UUID getId() {
         return id;
     }
