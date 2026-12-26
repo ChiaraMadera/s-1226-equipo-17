@@ -30,6 +30,7 @@ export default defineConfig({
   ],
   test: {
     environment: 'node',
-    setupFiles: ['./src/test/setup.ts'],
+    // Por defecto en node; los tests de interacción eligen jsdom con `// @vitest-environment jsdom`.
+    setupFiles: ['./src/test/setup.ts', './src/test/setupDom.ts'],
   },
 })
