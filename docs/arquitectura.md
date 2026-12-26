@@ -106,7 +106,7 @@ Reglas de diseño que ya se cumplen en el código:
 - **Controllers finos:** reciben, validan con Bean Validation (`@Valid`) y delegan al service.
 - **Errores de negocio:** el service lanza `NegocioException(status, codigo, mensaje)` con el código y el texto del issue; el controller no arma errores.
 - **Bajas lógicas:** `DELETE` marca `activo = false` (`darDeBaja()` en la entidad) y responde `204`, aunque ya estuviera dado de baja.
-- **Concurrencia en categorías:** editar o dar de baja una categoría la carga con bloqueo de escritura (`CategoriaRepository.buscarParaModificar`, `SELECT ... FOR UPDATE` con espera máxima de 5 segundos). La columna `version` (`@Version`) queda como respaldo. Los tipos de servicio siguen el mismo criterio (`TipoServicioRepository.buscarParaModificar`, `409 TIPO_SERVICIO_OCUPADO`; ver el [ADR 0008](adr/0008-checklist-de-tipos-de-servicio-en-jsonb.md)).
+- **Concurrencia en categorías:** editar o dar de baja una categoría la carga con bloqueo de escritura (`CategoriaRepository.buscarParaModificar`, `SELECT ... FOR UPDATE` con espera máxima de 5 segundos). La columna `version` (`@Version`) queda como respaldo. Los tipos de servicio siguen el mismo criterio (`TipoServicioRepository.buscarParaModificar`, `409 TIPO_SERVICIO_OCUPADO`), y crear o clonar un tipo bloquea también su categoría con `CategoriaService.buscarParaModificar` para no chocar con una baja simultánea (`409 CATEGORIA_INACTIVA` o, si vence la espera, `409 CATEGORIA_OCUPADA`; ver el [ADR 0008](adr/0008-checklist-de-tipos-de-servicio-en-jsonb.md)).
 - **Configuración propia** con el prefijo `fieldflow` (`FieldflowProperties`): CORS, encabezado secreto de Cloudflare, JWT y administrador inicial.
 
 ## Frontend: organizado por funcionalidad

@@ -34,9 +34,9 @@ public class TipoServicioService {
     static final String CATEGORIA_NO_EDITABLE = "La categoría no se puede cambiar.";
 
     private final TipoServicioRepository tipos;
-    private final CategoriaRepository categorias;
+    private final CategoriaService categorias;
 
-    public TipoServicioService(TipoServicioRepository tipos, CategoriaRepository categorias) {
+    public TipoServicioService(TipoServicioRepository tipos, CategoriaService categorias) {
         this.tipos = tipos;
         this.categorias = categorias;
     }
@@ -57,12 +57,14 @@ public class TipoServicioService {
         return TipoServicioResponse.de(buscarTipo(id));
     }
 
-    /** La categoría tiene que existir (404) y estar activa (409 CATEGORIA_INACTIVA). */
+    /**
+     * La categoría tiene que existir (404) y estar activa (409 CATEGORIA_INACTIVA). Se carga bloqueada (S3), como en su
+     * baja: si se está dando de baja, el alta espera y ve el estado confirmado; si la espera vence, 409
+     * CATEGORIA_OCUPADA.
+     */
     @Transactional
     public TipoServicioResponse crear(TipoServicioRequest pedido) {
-        Categoria categoria = categorias.findById(pedido.categoriaId())
-                .orElseThrow(() -> new NegocioException(HttpStatus.NOT_FOUND, "CATEGORIA_NO_ENCONTRADA",
-                        "La categoría no existe."));
+        Categoria categoria = categorias.buscarParaModificar(pedido.categoriaId());
         verificarCategoriaActiva(categoria);
         TipoServicio tipo = new TipoServicio(categoria, pedido.nombre(), pedido.fotosAntesMinimas(),
                 pedido.fotosDespuesMinimas(), pedido.aItems());
@@ -96,12 +98,13 @@ public class TipoServicioService {
 
     /**
      * Un tipo nuevo, activo, en la misma categoría, con las mismas fotos mínimas y los mismos ítems. El nombre sigue las
-     * reglas de crear, y por eso la categoría también tiene que estar activa (409 CATEGORIA_INACTIVA).
+     * reglas de crear, y por eso la categoría también tiene que estar activa (409 CATEGORIA_INACTIVA), verificada con la
+     * categoría bloqueada como en {@link #crear} (S3).
      */
     @Transactional
     public TipoServicioResponse clonar(UUID id, ClonarTipoServicioRequest pedido) {
         TipoServicio original = buscarTipo(id);
-        verificarCategoriaActiva(original.getCategoria());
+        verificarCategoriaActiva(categorias.buscarParaModificar(original.getCategoria().getId()));
         TipoServicio clon = original.clonar(pedido.nombre());
         verificarNombreLibre(pedido.nombre(), clon);
         return TipoServicioResponse.de(guardar(clon));
