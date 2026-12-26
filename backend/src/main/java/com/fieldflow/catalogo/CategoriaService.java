@@ -4,6 +4,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -21,6 +24,8 @@ import com.fieldflow.comun.paginacion.PaginaResponse;
 /** CU-13: alta, edición, consulta, listado y baja lógica de categorías con sus datos de equipo. */
 @Service
 public class CategoriaService {
+
+    private static final Logger log = LoggerFactory.getLogger(CategoriaService.class);
 
     private static final Sort POR_NOMBRE = Sort.by(Sort.Order.asc("nombre").ignoreCase(), Sort.Order.asc("id"));
 
@@ -127,8 +132,21 @@ public class CategoriaService {
         return categorias.findById(id).orElseThrow(CategoriaService::categoriaNoEncontrada);
     }
 
+    /**
+     * Carga la categoría bloqueada para {@link #editar} y {@link #darDeBaja}. Si otra transacción retiene el bloqueo
+     * más que la espera máxima de {@link CategoriaRepository#buscarParaModificar}, Postgres cancela la consulta
+     * ("lock timeout") y Spring lanza {@link CannotAcquireLockException}: se responde 409 CATEGORIA_OCUPADA en lugar
+     * de 500. El mensaje no está en el issue #13. Se registra un WARN con la excepción original para que la
+     * contención sostenida se vea en los logs.
+     */
     private Categoria buscarParaModificar(UUID id) {
-        return categorias.buscarParaModificar(id).orElseThrow(CategoriaService::categoriaNoEncontrada);
+        try {
+            return categorias.buscarParaModificar(id).orElseThrow(CategoriaService::categoriaNoEncontrada);
+        } catch (CannotAcquireLockException ex) {
+            log.warn("Venció la espera del bloqueo de la categoría {}", id, ex);
+            throw new NegocioException(HttpStatus.CONFLICT, "CATEGORIA_OCUPADA",
+                    "La categoría está siendo modificada por otra persona. Intenta nuevamente.");
+        }
     }
 
     private static NegocioException categoriaNoEncontrada() {

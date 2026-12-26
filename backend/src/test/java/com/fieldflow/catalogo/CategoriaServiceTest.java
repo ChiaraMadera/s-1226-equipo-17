@@ -12,11 +12,19 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 
 import com.fieldflow.catalogo.dto.CategoriaRequest;
 import com.fieldflow.comun.error.NegocioException;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxy;
+import ch.qos.logback.core.read.ListAppender;
 
 /** Dos pedidos simultáneos con el mismo nombre: el índice único de la base también responde 409, no 500. */
 class CategoriaServiceTest {
@@ -63,5 +71,35 @@ class CategoriaServiceTest {
         Throwable ex = catchThrowable(() -> servicio.crear(new CategoriaRequest("Maquinaria", List.of())));
 
         assertThat(ex).isSameAs(otra);
+    }
+
+    /** S4: el vencimiento del bloqueo sigue respondiendo 409 CATEGORIA_OCUPADA y además deja un WARN en el log. */
+    @Test
+    void vencerElBloqueoRegistraUnWarnConElIdYLaExcepcionOriginal() {
+        UUID id = UUID.randomUUID();
+        CannotAcquireLockException timeout = new CannotAcquireLockException("lock timeout");
+        when(categorias.buscarParaModificar(id)).thenThrow(timeout);
+        Logger logger = (Logger) LoggerFactory.getLogger(CategoriaService.class);
+        ListAppender<ILoggingEvent> eventos = new ListAppender<>();
+        eventos.start();
+        logger.addAppender(eventos);
+        Throwable ex;
+        try {
+            ex = catchThrowable(() -> servicio.darDeBaja(id));
+        } finally {
+            logger.detachAppender(eventos);
+        }
+
+        assertThat(ex).isInstanceOf(NegocioException.class);
+        NegocioException negocio = (NegocioException) ex;
+        assertThat(negocio.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(negocio.getCodigo()).isEqualTo("CATEGORIA_OCUPADA");
+        assertThat(negocio.getMessage())
+                .isEqualTo("La categoría está siendo modificada por otra persona. Intenta nuevamente.");
+        assertThat(eventos.list).hasSize(1);
+        ILoggingEvent warn = eventos.list.get(0);
+        assertThat(warn.getLevel()).isEqualTo(Level.WARN);
+        assertThat(warn.getFormattedMessage()).contains(id.toString());
+        assertThat(((ThrowableProxy) warn.getThrowableProxy()).getThrowable()).isSameAs(timeout);
     }
 }
