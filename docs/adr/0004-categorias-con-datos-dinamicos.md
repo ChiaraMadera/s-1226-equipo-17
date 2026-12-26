@@ -9,6 +9,7 @@ sources:
   - backend/src/main/java/com/fieldflow/catalogo/CategoriaRepository.java
   - backend/src/main/java/com/fieldflow/catalogo/CategoriaService.java
   - backend/src/test/java/com/fieldflow/catalogo/CategoriaConcurrenciaIntegrationTest.java
+  - backend/src/test/java/com/fieldflow/catalogo/CategoriaBloqueoIntegrationTest.java
   - CLAUDE.md
 status: current
 ---
@@ -45,6 +46,7 @@ Lo que los issues no cuentan:
 **Concurrencia: bloqueo pesimista**
 
 - `editar` y `darDeBaja` cargan la categoría con `CategoriaRepository.buscarParaModificar()`: `@Lock(PESSIMISTIC_WRITE)` (`SELECT ... FOR UPDATE`) con una espera máxima de 5 segundos (`jakarta.persistence.lock.timeout = 5000`). Una segunda edición o baja de la misma categoría espera y trabaja sobre lo que guardó la primera.
+- Si la espera vence, Postgres cancela la consulta (`lock timeout`) y Spring lanza `CannotAcquireLockException`. `CategoriaService.buscarParaModificar()` la traduce a `409 CATEGORIA_OCUPADA` con el mensaje "La categoría está siendo modificada por otra persona. Intenta nuevamente." (no está en el issue #13). La traducción vive en el service, no en `ManejadorErrores`, que es compartido.
 - `@Version` en `Categoria` (columna `version` en V4) queda solo como respaldo: detecta una copia vieja cuando cambió la fila de la categoría (nombre o estado), no cuando solo cambiaron sus datos.
 
 **Reintentos: reutilización por nombre y tipo**
@@ -69,6 +71,6 @@ Lo que los issues no cuentan:
 - **Good:** repetir un `PUT` no duplica datos, y los valores de los equipos sobreviven a que un dato se quite y se vuelva a agregar.
 - **Good:** la unicidad del nombre la garantiza la base, también con pedidos simultáneos.
 - **Bad:** un dato sin `id` con el mismo nombre y tipo que uno dado de baja lo reactiva, en lugar de crear uno nuevo. Es intencional, pero puede sorprender.
-- **Bad:** si alguien retiene el bloqueo más de 5 segundos, la otra edición falla en lugar de esperar. Ese error no tiene un código propio en ningún issue y cae en el manejador genérico (`500 ERROR_INTERNO`, ADR 0003).
+- **Bad:** si alguien retiene el bloqueo más de 5 segundos, la otra edición o baja falla en lugar de esperar. Responde `409 CATEGORIA_OCUPADA` (antes caía en el manejador genérico, `500 ERROR_INTERNO`, ADR 0003; corregido en fix/cu-13-timeout-bloqueo y probado en `CategoriaBloqueoIntegrationTest` contra Postgres). El código y el mensaje no están en el issue #13: hay que confirmarlos.
 - **Bad:** `CategoriaService.equiposActivos()` devuelve siempre 0 hasta CU-04, así que hoy `cantidadEquipos` es 0 y `409 CATEGORIA_CON_EQUIPOS` no puede ocurrir.
 - **Follow-ups:** al implementar CU-04, crear la tabla de equipos con los valores en `JSONB`, reemplazar `equiposActivos()` por la consulta real y validar los valores contra los datos activos de la categoría. Los tipos de servicio ([CU-14](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/14)) y su checklist también están pendientes.

@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -127,8 +128,19 @@ public class CategoriaService {
         return categorias.findById(id).orElseThrow(CategoriaService::categoriaNoEncontrada);
     }
 
+    /**
+     * Carga la categoría bloqueada para {@link #editar} y {@link #darDeBaja}. Si otra transacción retiene el bloqueo
+     * más que la espera máxima de {@link CategoriaRepository#buscarParaModificar}, Postgres cancela la consulta
+     * ("lock timeout") y Spring lanza {@link CannotAcquireLockException}: se responde 409 CATEGORIA_OCUPADA en lugar
+     * de 500. El mensaje no está en el issue #13.
+     */
     private Categoria buscarParaModificar(UUID id) {
-        return categorias.buscarParaModificar(id).orElseThrow(CategoriaService::categoriaNoEncontrada);
+        try {
+            return categorias.buscarParaModificar(id).orElseThrow(CategoriaService::categoriaNoEncontrada);
+        } catch (CannotAcquireLockException ex) {
+            throw new NegocioException(HttpStatus.CONFLICT, "CATEGORIA_OCUPADA",
+                    "La categoría está siendo modificada por otra persona. Intenta nuevamente.");
+        }
     }
 
     private static NegocioException categoriaNoEncontrada() {
