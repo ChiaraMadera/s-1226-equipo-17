@@ -29,10 +29,10 @@ export default defineConfig({
     }),
   ],
   test: {
+    // Por defecto en node; los tests de interacción eligen jsdom con `// @vitest-environment jsdom`.
     environment: 'node',
     // e2e/ son los tests de Playwright (`npm run test:e2e`), no de Vitest.
     exclude: [...configDefaults.exclude, 'e2e/**'],
-    // Por defecto en node; los tests de interacción eligen jsdom con `// @vitest-environment jsdom`.
     setupFiles: ['./src/test/setup.ts', './src/test/setupDom.ts'],
   },
 })

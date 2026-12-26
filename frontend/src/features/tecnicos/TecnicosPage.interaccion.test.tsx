@@ -4,7 +4,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { crearQueryClient } from '../../app/queryClient'
-import { paginar, parametros, simularApi, type Pedido, type RespuestaFalsa } from '../../test/apiFalsa'
+import { etiquetaDe, servidorCrud, type Pedido, type RespuestaFalsa } from '../../test/apiFalsa'
 import type { Tecnico } from './tecnicosApi'
 import { TecnicosPage } from './TecnicosPage'
 
@@ -16,27 +16,14 @@ const tecnico = (n: number, nombre = `Técnico ${String(n).padStart(2, '0')}`): 
 })
 
 // Servidor simulado de /api/tecnicos: lista paginada, baja lógica y alta (o el error indicado).
-function servidorTecnicos(inicial: Tecnico[], alGuardar?: (pedido: Pedido) => RespuestaFalsa) {
-  let tecnicos = [...inicial]
-  return simularApi((pedido) => {
-    const { metodo, url } = pedido
-    if (metodo === 'GET' && url.startsWith('/api/tecnicos?')) {
-      const p = parametros(url)
-      return { status: 200, cuerpo: paginar(tecnicos, Number(p.get('pagina')), Number(p.get('tamano'))) }
-    }
-    if (metodo === 'DELETE') {
-      const id = decodeURIComponent(url.split('/').at(-1)!)
-      tecnicos = tecnicos.filter((t) => t.id !== id)
-      return { status: 204 }
-    }
-    if (metodo === 'POST' || metodo === 'PUT') {
-      const respuesta = alGuardar?.(pedido) ?? { status: 201, cuerpo: { id: 't-nuevo', activo: true, ...(pedido.cuerpo as object) } }
-      if (respuesta.status < 300) tecnicos = [...tecnicos, respuesta.cuerpo as Tecnico]
-      return respuesta
-    }
-    return { status: 404, cuerpo: { codigo: 'NO_ENCONTRADO', mensaje: 'No existe.' } }
+const servidorTecnicos = (inicial: Tecnico[], alGuardar?: (pedido: Pedido) => RespuestaFalsa) =>
+  servidorCrud({
+    ruta: '/api/tecnicos',
+    inicial,
+    idNuevo: 't-nuevo',
+    noEncontrado: { codigo: 'NO_ENCONTRADO', mensaje: 'No existe.' },
+    alGuardar,
   })
-}
 
 const renderizar = () =>
   render(
@@ -44,8 +31,6 @@ const renderizar = () =>
       <TecnicosPage />
     </QueryClientProvider>,
   )
-
-const etiquetaDe = (input: HTMLElement) => input.closest('label')!
 
 async function completarAlta(usuario: ReturnType<typeof userEvent.setup>) {
   await usuario.click(screen.getByRole('button', { name: 'Nuevo técnico' }))

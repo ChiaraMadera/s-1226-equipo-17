@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { crearQueryClient } from '../../app/queryClient'
-import { paginar, parametros, simularApi, type Pedido, type RespuestaFalsa } from '../../test/apiFalsa'
+import { etiquetaDe, servidorCrud, type Pedido, type RespuestaFalsa } from '../../test/apiFalsa'
 import type { Cliente } from './clientesApi'
 import { ClientesPage } from './ClientesPage'
 
@@ -18,27 +18,14 @@ const FRIGORIFICO: Cliente = {
 }
 
 // Servidor simulado de /api/clientes: lista paginada, baja lógica y alta (o el error indicado).
-function servidorClientes(inicial: Cliente[], alGuardar?: (pedido: Pedido) => RespuestaFalsa) {
-  let clientes = [...inicial]
-  return simularApi((pedido) => {
-    const { metodo, url } = pedido
-    if (metodo === 'GET' && url.startsWith('/api/clientes?')) {
-      const p = parametros(url)
-      return { status: 200, cuerpo: paginar(clientes, Number(p.get('pagina')), Number(p.get('tamano'))) }
-    }
-    if (metodo === 'DELETE') {
-      const id = decodeURIComponent(url.split('/').at(-1)!)
-      clientes = clientes.filter((c) => c.id !== id)
-      return { status: 204 }
-    }
-    if (metodo === 'POST' || metodo === 'PUT') {
-      const respuesta = alGuardar?.(pedido) ?? { status: 201, cuerpo: { id: 'c-nuevo', activo: true, ...(pedido.cuerpo as object) } }
-      if (respuesta.status < 300) clientes = [...clientes, respuesta.cuerpo as Cliente]
-      return respuesta
-    }
-    return { status: 404, cuerpo: { codigo: 'CLIENTE_NO_ENCONTRADO', mensaje: 'El cliente no existe.' } }
+const servidorClientes = (inicial: Cliente[], alGuardar?: (pedido: Pedido) => RespuestaFalsa) =>
+  servidorCrud({
+    ruta: '/api/clientes',
+    inicial,
+    idNuevo: 'c-nuevo',
+    noEncontrado: { codigo: 'CLIENTE_NO_ENCONTRADO', mensaje: 'El cliente no existe.' },
+    alGuardar,
   })
-}
 
 const renderizar = () =>
   render(
@@ -48,8 +35,6 @@ const renderizar = () =>
       </MemoryRouter>
     </QueryClientProvider>,
   )
-
-const etiquetaDe = (input: HTMLElement) => input.closest('label')!
 
 async function completarAlta(usuario: ReturnType<typeof userEvent.setup>, datos: { nombre: string; email?: string }) {
   await usuario.click(screen.getByRole('button', { name: 'Nuevo cliente' }))

@@ -47,14 +47,18 @@ test('admin crea un cliente, le agrega una sede, la edita, la da de baja y da de
   await expect(page.getByRole('cell', { name: sede, exact: true })).toHaveCount(0)
 
   // Dar de baja la sede.
-  aceptarConfirmacion(page, `¿Dar de baja la sede ${sedeEditada}?`)
-  await page.getByRole('button', { name: `Dar de baja la sede ${sedeEditada}` }).click()
+  const bajaSede = await aceptarConfirmacion(page, () =>
+    page.getByRole('button', { name: `Dar de baja la sede ${sedeEditada}` }).click(),
+  )
+  expect(bajaSede).toEqual({ tipo: 'confirm', mensaje: `¿Dar de baja la sede ${sedeEditada}?` })
   await expect(page.getByText('Este cliente no tiene sedes.')).toBeVisible()
 
   // Dar de baja el cliente: deja de aparecer en la lista.
   await page.getByRole('link', { name: 'Volver a clientes' }).click()
   await page.getByLabel('Buscar').fill(cliente)
-  aceptarConfirmacion(page, `¿Dar de baja a ${cliente}? Sus OT anteriores se conservan.`)
-  await page.getByRole('button', { name: `Dar de baja a ${cliente}` }).click()
+  const bajaCliente = await aceptarConfirmacion(page, () =>
+    page.getByRole('button', { name: `Dar de baja a ${cliente}` }).click(),
+  )
+  expect(bajaCliente).toEqual({ tipo: 'confirm', mensaje: `¿Dar de baja a ${cliente}? Sus OT anteriores se conservan.` })
   await expect(page.getByText('No hay clientes para mostrar.')).toBeVisible()
 })

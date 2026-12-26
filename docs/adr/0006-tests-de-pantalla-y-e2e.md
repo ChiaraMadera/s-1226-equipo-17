@@ -6,6 +6,11 @@ sources:
   - frontend/vite.config.ts
   - frontend/src/test/setupDom.ts
   - frontend/src/**/*.interaccion.test.tsx
+  - frontend/src/test/apiFalsa.ts
+  - frontend/playwright.config.ts
+  - frontend/e2e/
+  - frontend/README.md
+  - .github/workflows/ci.yml (job e2e)
   - CLAUDE.md
 status: current
 ---
@@ -34,7 +39,11 @@ Vamos a usar dos niveles de prueba nuevos en el frontend:
    - Los archivos se llaman `*.interaccion.test.tsx`. Prueban lo que ve y hace el usuario: buscan por rol, etiqueta y texto, y comparan contra los textos exactos de los issues.
    - La API se simula reemplazando `fetch` (`src/test/apiFalsa.ts`). Nunca se levanta el backend.
    - Las pantallas se montan con el mismo `QueryClient` que la app (`crearQueryClient()` en `src/app/queryClient.ts`), así que los tests también cubren la política de reintentos.
-2. **E2E con Playwright**: un recorrido del flujo principal contra el backend real y una base de prueba, en un job de CI aparte. Se implementa en una tarea separada (T2 de la misma tarea ODD).
+2. **E2E con Playwright** (`@playwright/test`), contra el backend real y una base de prueba:
+   - La configuración está en `frontend/playwright.config.ts` y los tests en `frontend/e2e/`. Se corren con `npm run test:e2e`. Vitest excluye `e2e/**`.
+   - Hay dos recorridos: el admin inicia sesión, crea un cliente, abre su detalle, crea una sede, la edita, la da de baja y da de baja al cliente (CU-01, CU-02 y CU-03); y un login con credenciales malas muestra "Email o contraseña incorrectos.".
+   - No se usa `webServer` de Playwright: Postgres, el backend y el frontend se levantan aparte y Playwright solo corre los tests. `frontend/README.md` explica cómo hacerlo en local (Postgres en Docker, variables del backend y `VITE_API_URL`).
+   - En CI corre el job `e2e` de `.github/workflows/ci.yml`: levanta Postgres como servicio, arranca el backend y el frontend, espera a `/actuator/health`, instala solo Chromium y ejecuta `npm run test:e2e`. Si falla, sube el reporte de Playwright y muestra los logs. Los demás jobs no cambian.
 
 Lo que no está en un test de pantalla se sigue probando a mano, como dice `CLAUDE.md`. No es obligatorio hacer TDD en las pantallas: este ADR solo agrega la herramienta para cubrir los comportamientos que los issues piden de forma explícita.
 
@@ -51,6 +60,8 @@ Lo que no está en un test de pantalla se sigue probando a mano, como dice `CLAU
 - **Good:** los criterios de aceptación visibles de CU-01, CU-02, CU-03 y CU-05 quedan cubiertos por tests automáticos con los textos exactos de los issues.
 - **Good:** los tests existentes no cambian de entorno ni de forma de correr.
 - **Good:** sacar el `QueryClient` a `crearQueryClient()` permite que los tests usen la misma configuración que `main.tsx`, sin cambiar el comportamiento.
+- **Good:** el flujo principal del admin queda probado de punta a punta contra el backend real en cada PR.
 - **Bad:** cada archivo jsdom tarda más en arrancar que uno en node, y suma cuatro dependencias de desarrollo.
+- **Bad:** el job `e2e` es el más lento del CI (compila el backend, descarga Chromium y espera a que arranquen los servicios), y Playwright suma otra dependencia de desarrollo.
 - **Bad:** hay que acordarse de poner `// @vitest-environment jsdom` en cada test de interacción. Sin el comentario, el test falla porque no hay `document`.
-- **Follow-ups:** agregar tests de pantalla para cada pantalla nueva que tenga criterios de aceptación visibles. Sumar el E2E con Playwright y su job de CI (T2).
+- **Follow-ups:** agregar tests de pantalla para cada pantalla nueva que tenga criterios de aceptación visibles, y sumar recorridos E2E cuando existan los flujos de OT y de la PWA del técnico.

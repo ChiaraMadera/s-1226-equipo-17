@@ -16,11 +16,21 @@ export async function iniciarSesionComoAdmin(page: Page) {
   await expect(page).toHaveURL(/\/admin\/ordenes$/)
 }
 
-/** Acepta el próximo `window.confirm` y comprueba su texto exacto. */
-export function aceptarConfirmacion(page: Page, texto: string) {
-  page.once('dialog', async (dialogo) => {
-    expect(dialogo.type()).toBe('confirm')
-    expect(dialogo.message()).toBe(texto)
-    await dialogo.accept()
-  })
+/**
+ * Ejecuta `disparar` (por ejemplo, el clic en "Dar de baja"), acepta el diálogo que abre y
+ * devuelve su tipo y su texto para que el test los compare.
+ * El diálogo se acepta antes de comparar: un texto equivocado falla en el `expect` del test
+ * con el texto real a la vista, en lugar de dejar el diálogo abierto hasta el timeout.
+ */
+export async function aceptarConfirmacion(page: Page, disparar: () => Promise<unknown>) {
+  const dialogoAbierto = page.waitForEvent('dialog')
+  // Si la acción falla antes de abrir el diálogo, el error que importa es el de la acción.
+  dialogoAbierto.catch(() => {})
+  // Con un diálogo abierto el clic no termina hasta aceptarlo: no se espera la acción primero.
+  const accion = disparar()
+  const dialogo = await Promise.race([dialogoAbierto, accion.then(() => dialogoAbierto)])
+  const confirmacion = { tipo: dialogo.type(), mensaje: dialogo.message() }
+  await dialogo.accept()
+  await accion
+  return confirmacion
 }
