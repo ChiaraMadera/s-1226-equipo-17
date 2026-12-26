@@ -6,6 +6,8 @@ import com.fieldflow.catalogo.ItemChecklist;
 import com.fieldflow.catalogo.TipoRespuesta;
 import com.fieldflow.clientes.dto.MaximoCaracteres;
 
+import tools.jackson.databind.annotation.JsonDeserialize;
+
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
@@ -13,7 +15,8 @@ import jakarta.validation.constraints.NotNull;
  * Un ítem del checklist dentro de {@link TipoServicioRequest} (CU-14). {@code tipoRespuesta} llega como texto para
  * poder responder "El tipo de respuesta no es válido." en {@code items[n].tipoRespuesta} en vez de un cuerpo
  * ilegible. Las reglas que dependen del tipo (opciones y unidad) las valida {@link ItemChecklistValido}. Unidad en
- * blanco y lista de opciones vacía cuentan como ausentes.
+ * blanco y lista de opciones vacía cuentan como ausentes. {@code obligatorio} se lee estricto
+ * ({@link Estricto.Booleano}): solo true o false; 1 o "true" dan 400 en {@code items[n].obligatorio}.
  */
 @ItemChecklistValido
 public record ItemChecklistRequest(
@@ -28,6 +31,7 @@ public record ItemChecklistRequest(
         String unidad,
 
         @NotNull(message = "Indica si el ítem es obligatorio.")
+        @JsonDeserialize(using = Estricto.Booleano.class)
         Boolean obligatorio) {
 
     public ItemChecklistRequest {

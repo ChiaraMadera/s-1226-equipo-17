@@ -154,7 +154,7 @@ Issue: [CU-14 #14](https://github.com/No-Country-simulation/s-1226-equipo-17/iss
 | Maquinaria pesada | 1: Horómetro, `NUMERO` en h, obligatorio · 2: Combustible, `LISTA` · 3: Fecha de fabricación, `FECHA` |
 | Climatización | 1: Frigorías, `NUMERO` en frig/h, obligatorio · 2: Refrigerante, `LISTA` · 3: Ubicación, `TEXTO` |
 
-`V7__tipos_servicio_de_ejemplo.sql` carga tres tipos de servicio de ejemplo en esas categorías, con ids fijos (`0c14a000-…`), que se editan y se dan de baja como cualquier otro:
+`V7__tipos_servicio_de_ejemplo.sql` carga tres tipos de servicio de ejemplo en esas categorías, con ids fijos (`0c14a000-…`), que se editan y se dan de baja como cualquier otro. Solo los inserta en las categorías de ejemplo que estén activas cuando corre la migración (`INSERT ... SELECT` desde `categorias` con `WHERE activo`): si una ya estaba dada de baja, sus tipos de ejemplo no se crean.
 
 | Tipo de servicio | Categoría | Fotos mínimas (antes / después) | Ítems (en orden) |
 | --- | --- | --- | --- |

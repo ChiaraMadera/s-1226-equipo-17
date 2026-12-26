@@ -5,7 +5,6 @@ import java.util.UUID;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -18,17 +17,25 @@ import jakarta.persistence.QueryHint;
 public interface TipoServicioRepository extends JpaRepository<TipoServicio, UUID> {
 
     /**
-     * {@code categoriaId} null no filtra por categoría. {@code patron} ya viene en minúsculas, con % y _ escapados con
-     * '\' y envuelto en %. Trae la categoría en la misma consulta (la lista muestra su nombre).
+     * La lista (CU-14). {@code categoriaId} null no filtra por categoría. {@code patron} ya viene en minúsculas, con %
+     * y _ escapados con '\' y envuelto en %. Devuelve solo lo que muestra la lista, con el nombre de la categoría en la
+     * misma consulta; la cantidad de ítems la cuenta Postgres sin traer el checklist (R4-002).
      */
-    @EntityGraph(attributePaths = "categoria")
-    @Query("""
-            select t from TipoServicio t
+    @Query(value = """
+            select new com.fieldflow.catalogo.TipoServicioResumen(t.id, t.nombre, c.id, c.nombre,
+                t.fotosAntesMinimas, t.fotosDespuesMinimas,
+                cast(function('jsonb_array_length', t.items) as Integer), t.activo)
+            from TipoServicio t join t.categoria c
+            where t.activo = :activo
+              and (:categoriaId is null or c.id = :categoriaId)
+              and lower(t.nombre) like :patron escape '\\'
+            """, countQuery = """
+            select count(t) from TipoServicio t
             where t.activo = :activo
               and (:categoriaId is null or t.categoria.id = :categoriaId)
               and lower(t.nombre) like :patron escape '\\'
             """)
-    Page<TipoServicio> buscar(@Param("categoriaId") UUID categoriaId, @Param("activo") boolean activo,
+    Page<TipoServicioResumen> buscar(@Param("categoriaId") UUID categoriaId, @Param("activo") boolean activo,
             @Param("patron") String patron, Pageable pagina);
 
     /**

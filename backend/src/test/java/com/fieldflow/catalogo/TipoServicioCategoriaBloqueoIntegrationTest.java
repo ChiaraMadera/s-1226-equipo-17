@@ -35,6 +35,8 @@ import com.fieldflow.auth.Rol;
 import com.fieldflow.auth.Usuario;
 import com.fieldflow.auth.UsuarioRepository;
 import com.fieldflow.catalogo.dto.CategoriaRequest;
+import com.fieldflow.catalogo.dto.ItemChecklistRequest;
+import com.fieldflow.catalogo.dto.TipoServicioRequest;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -67,6 +69,8 @@ class TipoServicioCategoriaBloqueoIntegrationTest {
     MockMvc mvc;
     @Autowired
     CategoriaService categorias;
+    @Autowired
+    TipoServicioService tiposServicio;
     @Autowired
     UsuarioRepository usuarios;
     @Autowired
@@ -168,17 +172,24 @@ class TipoServicioCategoriaBloqueoIntegrationTest {
 
     // --- Carrera con la baja de la categoría ---
 
-    /**
-     * La baja de la categoría (el método real del servicio) toma el bloqueo y no confirma hasta que el pedido lleva
-     * {@link #PAUSA_MS} esperando. Devuelve la respuesta del pedido.
-     */
+    /** La baja de la categoría (el método real del servicio), sin confirmar mientras corre el pedido. */
     private MvcResult duranteLaBajaDeLaCategoria(MockHttpServletRequestBuilder pedido) throws Exception {
-        CountDownLatch bajaHecha = new CountDownLatch(1);
+        return mientrasOtraTransaccionNoConfirma(() -> categorias.darDeBaja(categoria), pedido);
+    }
+
+    /**
+     * Otra transacción hace {@code trabajo} (con lo que toma sus bloqueos) y no confirma hasta que el pedido lleva
+     * {@link #PAUSA_MS} esperando. Devuelve la respuesta del pedido y comprueba que el pedido esperó a esa transacción:
+     * tardó al menos {@link #PAUSA_MS} (menos un margen) y no llegó al tope de 5 s del bloqueo.
+     */
+    private MvcResult mientrasOtraTransaccionNoConfirma(Runnable trabajo, MockHttpServletRequestBuilder pedido)
+            throws Exception {
+        CountDownLatch trabajoHecho = new CountDownLatch(1);
         CountDownLatch confirmar = new CountDownLatch(1);
         TransactionTemplate tx = new TransactionTemplate(transacciones);
-        Future<?> baja = otraTransaccion.submit(() -> tx.executeWithoutResult(estado -> {
-            categorias.darDeBaja(categoria);
-            bajaHecha.countDown();
+        Future<?> otra = otraTransaccion.submit(() -> tx.executeWithoutResult(estado -> {
+            trabajo.run();
+            trabajoHecho.countDown();
             try {
                 confirmar.await(ESPERA_SEGUNDOS, TimeUnit.SECONDS);
             } catch (InterruptedException ex) {
@@ -186,15 +197,26 @@ class TipoServicioCategoriaBloqueoIntegrationTest {
             }
         }));
         try {
-            if (!bajaHecha.await(ESPERA_SEGUNDOS, TimeUnit.SECONDS)) {
-                baja.get(ESPERA_SEGUNDOS, TimeUnit.SECONDS);
-                throw new AssertionError("La baja no tomó el bloqueo.");
+            if (!trabajoHecho.await(ESPERA_SEGUNDOS, TimeUnit.SECONDS)) {
+                otra.get(ESPERA_SEGUNDOS, TimeUnit.SECONDS);
+                throw new AssertionError("La otra transacción no hizo su trabajo.");
             }
-            Future<MvcResult> respuesta = pedidos.submit(() -> conAdmin(pedido));
+            long[] demora = new long[1];
+            Future<MvcResult> respuesta = pedidos.submit(() -> {
+                long inicio = System.nanoTime();
+                MvcResult r = conAdmin(pedido);
+                demora[0] = System.nanoTime() - inicio;
+                return r;
+            });
             Thread.sleep(PAUSA_MS);
             confirmar.countDown();
-            baja.get(ESPERA_SEGUNDOS, TimeUnit.SECONDS);
-            return respuesta.get(ESPERA_SEGUNDOS, TimeUnit.SECONDS);
+            otra.get(ESPERA_SEGUNDOS, TimeUnit.SECONDS);
+            MvcResult r = respuesta.get(ESPERA_SEGUNDOS, TimeUnit.SECONDS);
+            Duration espera = Duration.ofNanos(demora[0]);
+            assertThat(espera).as("el pedido esperó a que se confirmara la otra transacción")
+                    .isGreaterThanOrEqualTo(Duration.ofMillis(PAUSA_MS - 100));
+            assertThat(espera).as("el pedido no venció la espera del bloqueo").isLessThan(TOPE_DEL_BLOQUEO);
+            return r;
         } finally {
             confirmar.countDown();
         }
@@ -221,6 +243,28 @@ class TipoServicioCategoriaBloqueoIntegrationTest {
         assertThat(categoriaActiva()).isFalse();
         assertThat(tiposActivos()).containsExactly("Inspección");
         assertThat(tipos()).isEqualTo(1);
+    }
+
+    // --- Carrera con el renombre de otro tipo (R3-001) ---
+
+    /**
+     * R3-001: otro tipo de la misma categoría se renombra a "Revisión" en una transacción que todavía no confirmó.
+     * Crear "revisión" no ve ese nombre al verificarlo, así que el índice único decide: el alta espera a la otra
+     * transacción y, al confirmarse el renombre, responde 409 TIPO_SERVICIO_DUPLICADO (no 500 ni un bloqueo mutuo) y no
+     * crea nada.
+     */
+    @Test
+    void crearMientrasOtroTipoSeRenombraSinConfirmarDa409TipoServicioDuplicado() throws Exception {
+        UUID id = UUID.fromString(crearOriginal());
+        TipoServicioRequest renombre = new TipoServicioRequest(null, "Revisión", 1, 1,
+                List.of(new ItemChecklistRequest("¿Limpio?", "SI_NO", null, null, true)));
+
+        MvcResult r = mientrasOtraTransaccionNoConfirma(() -> tiposServicio.editar(id, renombre), crear("revisión"));
+
+        esError(r, "TIPO_SERVICIO_DUPLICADO", "Ya existe un tipo de servicio con ese nombre en la categoría.");
+        assertThat(tiposActivos()).containsExactly("Revisión");
+        assertThat(tipos()).isEqualTo(1);
+        assertThat(categoriaActiva()).isTrue();
     }
 
     // --- Espera vencida ---

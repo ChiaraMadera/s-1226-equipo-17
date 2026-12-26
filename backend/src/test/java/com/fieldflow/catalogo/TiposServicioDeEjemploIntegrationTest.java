@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -18,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -25,6 +28,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fieldflow.TestcontainersConfiguration;
 import com.fieldflow.auth.Rol;
@@ -54,6 +59,8 @@ class TiposServicioDeEjemploIntegrationTest {
     PasswordEncoder passwordEncoder;
     @Autowired
     JdbcTemplate jdbc;
+    @Autowired
+    PlatformTransactionManager transacciones;
 
     private final ObjectMapper json = new ObjectMapper();
 
@@ -88,6 +95,34 @@ class TiposServicioDeEjemploIntegrationTest {
 
     private static List<String> nombres(JsonNode pagina) {
         return pagina.get("contenido").valueStream().map(n -> n.get("nombre").asString()).toList();
+    }
+
+    /**
+     * R4-001: V7 no deja tipos activos en una categoría de ejemplo que ya esté dada de baja cuando corre (por ejemplo,
+     * una base donde el administrador dio de baja "Climatización" antes de desplegar V7). Se ejecuta el SQL real de V7
+     * dentro de una transacción que se deshace al final: sin los tipos de ejemplo y con Climatización de baja, V7 solo
+     * inserta los de Maquinaria pesada. Después la base queda como estaba.
+     */
+    @Test
+    void v7NoCreaTiposEnUnaCategoriaDeEjemploDadaDeBaja() throws Exception {
+        String v7 = new ClassPathResource("db/migration/V7__tipos_servicio_de_ejemplo.sql")
+                .getContentAsString(StandardCharsets.UTF_8);
+        List<String> insertados = new ArrayList<>();
+        new TransactionTemplate(transacciones).executeWithoutResult(estado -> {
+            jdbc.update("delete from tipos_servicio where id in (" + TiposServicioDeEjemplo.IDS + ")");
+            jdbc.update("update categorias set activo = false where id = ?::uuid", CategoriasDeEjemplo.CLIMATIZACION);
+            jdbc.execute(v7);
+            insertados.addAll(jdbc.queryForList("select id::text || ' ' || activo from tipos_servicio where id in ("
+                    + TiposServicioDeEjemplo.IDS + ") order by id", String.class));
+            estado.setRollbackOnly();
+        });
+
+        assertThat(insertados).containsExactly(TiposServicioDeEjemplo.PREVENTIVO_MAQUINARIA + " true",
+                TiposServicioDeEjemplo.CORRECTIVO_MAQUINARIA + " true");
+        assertThat(jdbc.queryForObject("select count(*) from tipos_servicio where activo and id in ("
+                + TiposServicioDeEjemplo.IDS + ")", Long.class)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("select activo from categorias where id = ?::uuid", Boolean.class,
+                CategoriasDeEjemplo.CLIMATIZACION)).isTrue();
     }
 
     @Test

@@ -118,7 +118,7 @@ class TipoServicioIntegrationTest {
     // --- Cuerpos ---
 
     private static Map<String, Object> item(String texto, String tipo, List<String> opciones, String unidad,
-            Boolean obligatorio) {
+            Object obligatorio) {
         Map<String, Object> i = new LinkedHashMap<>();
         i.put("texto", texto);
         i.put("tipoRespuesta", tipo);
@@ -359,6 +359,14 @@ class TipoServicioIntegrationTest {
         assertThat(cantidadTipos()).isEqualTo(2);
     }
 
+    /** Verificador (L5): sin distinguir mayúsculas también con letras acentuadas y Ñ. */
+    @Test
+    void nombreDuplicadoConMayusculasYAcentosDa409() throws Exception {
+        crear(tipo(maquinaria, "Ñandú Áé", filtro()));
+        esDuplicado(conAdmin(post(RUTA), tipo(maquinaria, "ÑANDÚ áé", filtro())));
+        assertThat(cantidadTipos()).isEqualTo(1);
+    }
+
     @Test
     void elNombreDeUnTipoDadoDeBajaSePuedeUsar() throws Exception {
         String id = crear(tipo(maquinaria, "Inspección", filtro())).get("id").asString();
@@ -404,6 +412,52 @@ class TipoServicioIntegrationTest {
                 MSJ_FOTOS_DESPUES);
         crearEsValidacion(tipo(maquinaria, "Inspección", 1, null, List.of(filtro())), "fotosDespuesMinimas",
                 MSJ_FOTOS_DESPUES);
+    }
+
+    /**
+     * Verificador (L5): "Entero de 1 a 5". Un decimal (aunque sea 2.0) no se redondea ni se trunca: 400 en su campo,
+     * con el mensaje de la tabla, y no se guarda nada.
+     */
+    @Test
+    void fotosMinimasDecimalesDa400() throws Exception {
+        crearEsValidacion(tipo(maquinaria, "Inspección", 1.5, 1, List.of(filtro())), "fotosAntesMinimas",
+                MSJ_FOTOS_ANTES);
+        crearEsValidacion(tipo(maquinaria, "Inspección", 1, 1.5, List.of(filtro())), "fotosDespuesMinimas",
+                MSJ_FOTOS_DESPUES);
+        crearEsValidacion(tipo(maquinaria, "Inspección", 2.0, 1, List.of(filtro())), "fotosAntesMinimas",
+                MSJ_FOTOS_ANTES);
+    }
+
+    /** Verificador (L5): un texto como "2" no es un entero: 400 en su campo, sin guardar nada. */
+    @Test
+    void fotosMinimasComoTextoOBooleanoDa400() throws Exception {
+        crearEsValidacion(tipo(maquinaria, "Inspección", "2", 1, List.of(filtro())), "fotosAntesMinimas",
+                MSJ_FOTOS_ANTES);
+        crearEsValidacion(tipo(maquinaria, "Inspección", 1, "2", List.of(filtro())), "fotosDespuesMinimas",
+                MSJ_FOTOS_DESPUES);
+        crearEsValidacion(tipo(maquinaria, "Inspección", true, 1, List.of(filtro())), "fotosAntesMinimas",
+                MSJ_FOTOS_ANTES);
+    }
+
+    /** Verificador (L5): "obligatorio" es true o false; 1 o "true" dan 400 en items[n].obligatorio. */
+    @Test
+    void obligatorioQueNoEsBooleanoDa400() throws Exception {
+        crearEsValidacion(tipo(maquinaria, "Inspección", filtro(), item("Color", "TEXTO", null, null, 1)),
+                "items[1].obligatorio", "Indica si el ítem es obligatorio.");
+        crearEsValidacion(tipo(maquinaria, "Inspección", item("Color", "TEXTO", null, null, "true")),
+                "items[0].obligatorio", "Indica si el ítem es obligatorio.");
+    }
+
+    @Test
+    void editarConTiposNoEstrictosDa400YNoCambiaNada() throws Exception {
+        JsonNode creado = crear(tipo(maquinaria, "Inspección", filtro()));
+        String id = creado.get("id").asString();
+        Map<String, Object> pedido = edicion("Inspección", filtro());
+        pedido.put("fotosAntesMinimas", 3.7);
+        esValidacion(conAdmin(put(RUTA + "/" + id), pedido), "fotosAntesMinimas", MSJ_FOTOS_ANTES);
+        esValidacion(conAdmin(put(RUTA + "/" + id), edicion("Inspección", item("Color", "TEXTO", null, null, 0))),
+                "items[0].obligatorio", "Indica si el ítem es obligatorio.");
+        assertThat(consultar(id)).isEqualTo(creado);
     }
 
     @Test
@@ -554,6 +608,29 @@ class TipoServicioIntegrationTest {
         assertThat(consultar(id)).isEqualTo(creado);
     }
 
+    /** Verificador (L5): una categoría que no existe también es "otra" categoría: 400, no 404, y no cambia nada. */
+    @Test
+    void editarConCategoriaInexistenteDa400CategoriaNoEditable() throws Exception {
+        JsonNode creado = crear(tipo(maquinaria, "Inspección", filtro()));
+        String id = creado.get("id").asString();
+        esValidacion(conAdmin(put(RUTA + "/" + id), tipo(UUID.randomUUID().toString(), "Inspección", filtro())),
+                "categoriaId", "La categoría no se puede cambiar.");
+        assertThat(consultar(id)).isEqualTo(creado);
+    }
+
+    /**
+     * Verificador (L5): las claves guardadas en tipos_servicio.items (las de V7 y las que escribe la API) son
+     * exactamente los componentes de ItemChecklist, también las que van en null.
+     */
+    @Test
+    void clavesJsonbCoincidenConItemChecklist() throws Exception {
+        crear(tipo(maquinaria, "Inspección", filtro(), presion(), correas(), serie()));
+        List<String> claves = jdbc.queryForList("select distinct jsonb_object_keys(i) from tipos_servicio,"
+                + " jsonb_array_elements(items) i order by 1", String.class);
+        assertThat(claves).containsExactly("obligatorio", "opciones", "texto", "tipoRespuesta", "unidad");
+        assertThat(jdbc.queryForObject("select count(*) from tipos_servicio", Long.class)).isEqualTo(4);
+    }
+
     @Test
     void editarEnviandoLaMismaCategoriaDa200() throws Exception {
         String id = crear(tipo(maquinaria, "Inspección", filtro())).get("id").asString();
@@ -698,6 +775,27 @@ class TipoServicioIntegrationTest {
                 .contains("Mantenimiento preventivo", "Mantenimiento preventivo 250 h");
         assertThat(nombresEnLista(listar("?categoriaId=" + maquinaria + "&tamano=2"))).hasSize(2);
         assertThat(nombresEnLista(listar("?categoriaId=" + maquinaria + "&activo=false"))).isEmpty();
+    }
+
+    /**
+     * R4-002: la lista calcula cantidadItems en la base (jsonb_array_length) y no convierte el checklist a objetos. Un
+     * tipo cuyo JSONB no se podría leer como ítems (una lista de números, que el CHECK de V6 permite) igual se lista,
+     * con su cantidad.
+     */
+    @Test
+    void listarNoDeserializaElChecklistParaContarLosItems() throws Exception {
+        jdbc.update("insert into tipos_servicio (id, categoria_id, nombre, fotos_antes_minimas, fotos_despues_minimas,"
+                + " items) values (?::uuid, ?::uuid, 'Solo para contar', 2, 3, '[1, 2, 3]')",
+                UUID.randomUUID().toString(), maquinaria);
+
+        JsonNode pagina = listar("?categoriaId=" + maquinaria);
+        JsonNode elemento = pagina.get("contenido").get(0);
+        assertThat(campos(elemento)).isEqualTo(FORMA_ELEMENTO_LISTA);
+        assertThat(elemento.get("nombre").asString()).isEqualTo("Solo para contar");
+        assertThat(elemento.get("cantidadItems").asInt()).isEqualTo(3);
+        assertThat(elemento.get("fotosAntesMinimas").asInt()).isEqualTo(2);
+        assertThat(elemento.get("fotosDespuesMinimas").asInt()).isEqualTo(3);
+        assertThat(elemento.get("categoria").get("nombre").asString()).isEqualTo("Maquinaria de prueba");
     }
 
     @Test
