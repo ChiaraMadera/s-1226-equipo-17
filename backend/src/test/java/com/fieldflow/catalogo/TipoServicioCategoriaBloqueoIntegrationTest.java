@@ -179,8 +179,13 @@ class TipoServicioCategoriaBloqueoIntegrationTest {
 
     /**
      * Otra transacción hace {@code trabajo} (con lo que toma sus bloqueos) y no confirma hasta que el pedido lleva
-     * {@link #PAUSA_MS} esperando. Devuelve la respuesta del pedido y comprueba que el pedido esperó a esa transacción:
-     * tardó al menos {@link #PAUSA_MS} (menos un margen) y no llegó al tope de 5 s del bloqueo.
+     * {@link #PAUSA_MS} en curso. Devuelve la respuesta del pedido y comprueba que el pedido esperó a esa transacción:
+     * su respuesta llegó después de la orden de confirmar, tardó al menos {@link #PAUSA_MS} y no llegó al tope de 5 s
+     * del bloqueo.
+     * <p>
+     * La pausa empieza recién cuando el hilo del pedido avisa que va a llamar a MockMvc ({@code pedidoEnCurso}), y la
+     * espera se mide desde ese mismo instante. Así un hilo que arranca tarde (por ejemplo, en un CI cargado) no acorta
+     * la espera medida: la pausa nunca empieza antes que la medición.
      */
     private MvcResult mientrasOtraTransaccionNoConfirma(Runnable trabajo, MockHttpServletRequestBuilder pedido)
             throws Exception {
@@ -201,20 +206,28 @@ class TipoServicioCategoriaBloqueoIntegrationTest {
                 otra.get(ESPERA_SEGUNDOS, TimeUnit.SECONDS);
                 throw new AssertionError("La otra transacción no hizo su trabajo.");
             }
-            long[] demora = new long[1];
+            CountDownLatch pedidoEnCurso = new CountDownLatch(1);
+            long[] inicioYFin = new long[2];
             Future<MvcResult> respuesta = pedidos.submit(() -> {
-                long inicio = System.nanoTime();
+                inicioYFin[0] = System.nanoTime();
+                pedidoEnCurso.countDown();
                 MvcResult r = conAdmin(pedido);
-                demora[0] = System.nanoTime() - inicio;
+                inicioYFin[1] = System.nanoTime();
                 return r;
             });
+            if (!pedidoEnCurso.await(ESPERA_SEGUNDOS, TimeUnit.SECONDS)) {
+                throw new AssertionError("El pedido no empezó.");
+            }
             Thread.sleep(PAUSA_MS);
+            long ordenDeConfirmar = System.nanoTime();
             confirmar.countDown();
             otra.get(ESPERA_SEGUNDOS, TimeUnit.SECONDS);
             MvcResult r = respuesta.get(ESPERA_SEGUNDOS, TimeUnit.SECONDS);
-            Duration espera = Duration.ofNanos(demora[0]);
+            Duration espera = Duration.ofNanos(inicioYFin[1] - inicioYFin[0]);
+            assertThat(inicioYFin[1]).as("el pedido respondió después de la orden de confirmar la otra transacción")
+                    .isGreaterThanOrEqualTo(ordenDeConfirmar);
             assertThat(espera).as("el pedido esperó a que se confirmara la otra transacción")
-                    .isGreaterThanOrEqualTo(Duration.ofMillis(PAUSA_MS - 100));
+                    .isGreaterThanOrEqualTo(Duration.ofMillis(PAUSA_MS));
             assertThat(espera).as("el pedido no venció la espera del bloqueo").isLessThan(TOPE_DEL_BLOQUEO);
             return r;
         } finally {
