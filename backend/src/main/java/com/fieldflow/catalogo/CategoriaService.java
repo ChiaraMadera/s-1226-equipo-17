@@ -161,8 +161,11 @@ public class CategoriaService {
         return new DefinicionAtributo(a.id(), a.nombre(), a.tipo(), a.unidad(), a.opciones(), a.obligatorio());
     }
 
-    /** Texto en minúsculas con % y _ escapados, para buscar "contiene" sin distinguir mayúsculas. */
-    private static String patron(String texto) {
+    /**
+     * Texto en minúsculas con % y _ escapados, para buscar "contiene" sin distinguir mayúsculas. También lo usa
+     * {@link TipoServicioService#listar} (CU-14).
+     */
+    static String patron(String texto) {
         if (texto == null || texto.isBlank()) {
             return "%";
         }
