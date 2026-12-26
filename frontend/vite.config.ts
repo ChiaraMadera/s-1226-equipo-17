@@ -1,7 +1,7 @@
-/// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { configDefaults } from 'vitest/config'
 
 export default defineConfig({
   plugins: [
@@ -29,7 +29,10 @@ export default defineConfig({
     }),
   ],
   test: {
+    // Por defecto en node; los tests de interacción eligen jsdom con `// @vitest-environment jsdom`.
     environment: 'node',
-    setupFiles: ['./src/test/setup.ts'],
+    // e2e/ son los tests de Playwright (`npm run test:e2e`), no de Vitest.
+    exclude: [...configDefaults.exclude, 'e2e/**'],
+    setupFiles: ['./src/test/setup.ts', './src/test/setupDom.ts'],
   },
 })
