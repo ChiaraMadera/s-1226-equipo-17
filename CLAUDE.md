@@ -26,7 +26,7 @@ FieldFlow es un sistema de gestión de servicios técnicos en campo (simulación
 - **Base de datos:** PostgreSQL. Los datos variables (atributos de la categoría y respuestas del checklist) van en columnas `JSONB`.
 - **Frontend:** una sola app en React 19 con Vite y TypeScript, armada como **PWA** (`vite-plugin-pwa`). Lint con oxlint. Usa React Router, TanStack Query para los datos del admin, react-hook-form con zod para los formularios y **Dexie** (IndexedDB) para trabajar sin conexión.
 - **Fotos:** nunca en la base. El celular las sube al backend (CU-12) y el backend las guarda en un almacenamiento de archivos: primero disco local, después Cloudflare R2. La base guarda solo sus datos: OT, momento `ANTES` o `DESPUES`, clave del archivo y fecha.
-- **Tests:** JUnit 5 y Spring Boot Test con Testcontainers (Postgres real) en el backend, y Vitest en el frontend.
+- **Tests:** JUnit (Jupiter 6, la versión que trae Spring Boot 4) y Spring Boot Test con Testcontainers (Postgres real) en el backend, y Vitest en el frontend.
 - **Autenticación:** token JWT con expiración. El token dura 12 horas (propuesta, CU-01).
 
 ## Estructura y comandos
@@ -196,7 +196,7 @@ src/
 
 ## Pantallas (según los issues)
 - **Login:** email y contraseña, con el botón "Ingresar". El `ADMIN` va al listado de OT y el `TECNICO` a "Mis OT".
-- **Crear OT:** formulario de **una sola pantalla** con tres secciones (CU-06): equipo (cliente → sede → equipo), servicio (tipo, fecha e instrucciones) y técnico opcional. El número de la OT se muestra después de crearla ("OT #N creada").
+- **Crear OT:** formulario de **una sola pantalla** con tres secciones (CU-06): equipo (cliente → sede → equipo), servicio (tipo, fecha e instrucciones) y técnico opcional. El número de la OT se muestra después de crearla ("OT {numero} creada.").
 - **Ejecutar OT:** asistente de **7 pasos**: inicio → fotos de antes → checklist → fotos de después → observaciones (opciones frecuentes más texto) → conformidad → resumen y cierre.
 - **Wireframes de referencia:** están en `docs/wireframes-fieldflow/wireframes/` (empezar por `index.html`) y son de baja fidelidad. Cada pantalla indica el CU del que sale. Si un wireframe no coincide con un issue, manda el issue.
 - **Propuestas:** `docs/wireframes-fieldflow/propuestas/` tiene ideas que no están en ningún issue (despacho, QR, notas de voz, firma, etc.). No implementarlas salvo que se cree un issue para eso.
