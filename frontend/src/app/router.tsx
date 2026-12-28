@@ -4,6 +4,7 @@ import { ClienteDetallePage } from '../features/clientes/ClienteDetallePage'
 import { CategoriasPage } from '../features/catalogo/CategoriasPage'
 import { TiposServicioPage } from '../features/catalogo/TiposServicioPage'
 import { ClientesPage } from '../features/clientes/ClientesPage'
+import { SedeDetallePage } from '../features/clientes/SedeDetallePage'
 import { TecnicosPage } from '../features/tecnicos/TecnicosPage'
 import { Pendiente } from '../shared/components/Pendiente'
 import { Inicio } from './Inicio'
@@ -26,6 +27,8 @@ export const rutas: RouteObject[] = [
       { path: 'ordenes', element: <Pendiente titulo="Órdenes de trabajo" cu="CU-06, CU-07, CU-08" /> },
       { path: 'clientes', element: <ClientesPage /> },
       { path: 'clientes/:clienteId', element: <ClienteDetallePage /> },
+      { path: 'sedes/:sedeId', element: <SedeDetallePage /> },
+      { path: 'equipos/:equipoId/historial', element: <Pendiente titulo="Historial del equipo" cu="CU-09" /> },
       { path: 'tecnicos', element: <TecnicosPage /> },
       {
         path: 'configuracion',

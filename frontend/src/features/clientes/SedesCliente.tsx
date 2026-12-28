@@ -1,5 +1,7 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { mensajeDeError } from '../../api/errores'
+import { enlaceTocable } from './estilosCliente'
 import type { DatosSede } from './esquemaSede'
 import type { Sede } from './sedesApi'
 import { SedeForm } from './SedeForm'
@@ -119,7 +121,11 @@ export function SedesCliente({ clienteId }: { clienteId: string }) {
                 <td>{sede.direccion}</td>
                 <td>{[sede.contactoNombre, sede.contactoTelefono].filter(Boolean).join(' · ')}</td>
                 <td>
-                  <span style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', padding: '4px 0' }}>
+                  <span style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center', padding: '4px 0' }}>
+                    {/* CU-04: los equipos se ven dentro del detalle de la sede. */}
+                    <Link to={`/admin/sedes/${encodeURIComponent(sede.id)}`} style={enlaceTocable} aria-label={`Ver los equipos de la sede ${sede.nombre}`}>
+                      Equipos
+                    </Link>
                     <button type="button" onClick={() => abrir(sede)} aria-label={`Editar la sede ${sede.nombre}`}>
                       Editar
                     </button>

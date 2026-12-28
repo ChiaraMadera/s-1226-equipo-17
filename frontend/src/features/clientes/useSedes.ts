@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { DatosSede } from './esquemaSede'
-import { crearSede, darDeBajaSede, editarSede, listarSedes, type FiltroSedes } from './sedesApi'
+import { crearSede, darDeBajaSede, editarSede, listarSedes, obtenerSede, type FiltroSedes } from './sedesApi'
 
 const CLAVE = 'sedes'
 
@@ -13,6 +13,11 @@ export function useSedes(clienteId: string, filtro: FiltroSedes) {
     queryFn: () => listarSedes(clienteId, filtro),
     placeholderData: keepPreviousData,
   })
+}
+
+// Una sede (CU-03), para su detalle con los equipos (CU-04). Se guarda bajo su propia clave.
+export function useSede(id: string) {
+  return useQuery({ queryKey: [CLAVE, 'detalle', id], queryFn: () => obtenerSede(id) })
 }
 
 // Crea si no hay id; si hay id, edita. Al terminar se vuelven a pedir las sedes del cliente.
