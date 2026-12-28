@@ -1,5 +1,7 @@
 package com.fieldflow.catalogo;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -46,4 +48,16 @@ public interface CategoriaRepository extends JpaRepository<Categoria, UUID> {
     /** Equipos activos de la categoría (CU-04, tabla equipos de V8). */
     @Query("select count(e) from Equipo e where e.categoria.id = :categoriaId and e.activo = true")
     long contarEquiposActivos(@Param("categoriaId") UUID categoriaId);
+
+    /**
+     * R4-001: los equipos activos de varias categorías en una sola consulta (una página del listado). Cada fila es
+     * {@code [categoriaId (UUID), cantidad (Long)]}; una categoría sin equipos activos no aparece. {@code ids} no puede
+     * estar vacío.
+     */
+    @Query("""
+            select e.categoria.id, count(e) from Equipo e
+            where e.activo = true and e.categoria.id in :ids
+            group by e.categoria.id
+            """)
+    List<Object[]> contarEquiposActivosPorCategoria(@Param("ids") Collection<UUID> ids);
 }

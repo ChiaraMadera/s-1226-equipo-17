@@ -21,6 +21,8 @@ import com.fieldflow.comun.paginacion.PaginaResponse;
 import com.fieldflow.equipos.dto.EquipoRequest;
 import com.fieldflow.equipos.dto.EquipoResponse;
 
+import jakarta.persistence.EntityManager;
+
 /** CU-04: alta, edición, consulta, listado por sede y baja lógica de equipos con los datos de su categoría. */
 @Service
 public class EquipoService {
@@ -35,11 +37,14 @@ public class EquipoService {
     private final EquipoRepository equipos;
     private final SedeService sedes;
     private final CategoriaService categorias;
+    private final EntityManager entityManager;
 
-    public EquipoService(EquipoRepository equipos, SedeService sedes, CategoriaService categorias) {
+    public EquipoService(EquipoRepository equipos, SedeService sedes, CategoriaService categorias,
+            EntityManager entityManager) {
         this.equipos = equipos;
         this.sedes = sedes;
         this.categorias = categorias;
+        this.entityManager = entityManager;
     }
 
     /**
@@ -91,6 +96,10 @@ public class EquipoService {
      * La categoría no se bloquea: editar no cambia el estado del equipo ni su categoría, y una edición simultánea de
      * los datos de la categoría deja el mismo resultado que si una hubiera ido antes que la otra (ver
      * docs/arquitectura.md).
+     * <p>
+     * L5: editar nunca escribe {@code activo} ({@code @DynamicUpdate} en {@link Equipo}), así que una baja simultánea
+     * del equipo (o la de su categoría, que exige darlo de baja antes) nunca se deshace. Después de guardar se relee
+     * la fila ({@code refresh}): si una baja confirmó mientras tanto, la respuesta muestra {@code activo: false}.
      */
     @Transactional
     public EquipoResponse editar(UUID id, EquipoRequest pedido) {
@@ -104,7 +113,9 @@ public class EquipoService {
         verificarCodigoLibre(pedido.codigo(), equipo.getId());
         equipo.actualizar(pedido.codigo(), pedido.nombre(), pedido.marca(), pedido.modelo(), pedido.numeroSerie(),
                 valores);
-        return respuesta(guardar(equipo));
+        Equipo guardado = guardar(equipo);
+        entityManager.refresh(guardado);
+        return respuesta(guardado);
     }
 
     /**

@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -22,8 +23,14 @@ import jakarta.persistence.Table;
  * Equipo de una sede (CU-04). La sede y la categoría se fijan al crearlo y no cambian nunca. {@code atributos} guarda
  * los valores de los datos de la categoría (clave = id del dato), ya validados por {@link DatosDeEquipo}; incluye los
  * de datos que la categoría quitó, que se conservan (ADR 0004).
+ * <p>
+ * {@code @DynamicUpdate} (L5): el UPDATE escribe solo las columnas que cambiaron. Editar nunca cambia {@code activo},
+ * así que nunca lo escribe: una edición que leyó el equipo activo antes de que otra transacción lo diera de baja no
+ * lo reactiva (el UPDATE espera el bloqueo de la fila y después solo toca sus columnas). Igual, la baja escribe solo
+ * {@code activo} y no pisa una edición simultánea.
  */
 @Entity
+@DynamicUpdate
 @Table(name = "equipos")
 public class Equipo {
 

@@ -3,6 +3,7 @@ package com.fieldflow.equipos;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import java.time.Duration;
 import java.util.HashMap;
@@ -42,6 +43,8 @@ import com.fieldflow.clientes.ClienteRepository;
 import com.fieldflow.clientes.Sede;
 import com.fieldflow.clientes.SedeRepository;
 import com.fieldflow.equipos.dto.EquipoRequest;
+
+import jakarta.persistence.EntityManager;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -90,6 +93,8 @@ class EquipoCategoriaBloqueoIntegrationTest {
     JdbcTemplate jdbc;
     @Autowired
     PlatformTransactionManager transacciones;
+    @Autowired
+    EntityManager entityManager;
 
     private final ObjectMapper json = new ObjectMapper();
     private final ExecutorService otraTransaccion = Executors.newSingleThreadExecutor();
@@ -288,9 +293,71 @@ class EquipoCategoriaBloqueoIntegrationTest {
 
     // --- Carrera por el código ---
 
+    // --- Editar durante una baja (L5, bloqueante) ---
+
+    private MockHttpServletRequestBuilder editar(UUID id, String codigo) throws Exception {
+        Map<String, Object> e = new HashMap<>();
+        e.put("codigo", codigo);
+        e.put("nombre", "Bomba");
+        return put("/api/equipos/" + id).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(e));
+    }
+
+    private boolean equipoActivo(UUID id) {
+        return jdbc.queryForObject("select activo from equipos where id = ?", Boolean.class, id);
+    }
+
+    /**
+     * S3: editar durante la baja del equipo y de su categoría (sin confirmar) no reactiva el equipo. El PUT espera al
+     * bloqueo de la fila, guarda solo lo que cambió (no {@code activo}) y responde con el estado confirmado.
+     */
+    @Test
+    void editarDuranteLaBajaDelEquipoYDeSuCategoriaNoLoReactiva() throws Exception {
+        UUID id = equipos.crear(planta.getId(), bomba("B-1", categoria)).id();
+
+        MvcResult r = mientrasOtraTransaccionNoConfirma(() -> {
+            jdbc.update("update equipos set activo = false where id = ?", id);
+            categorias.darDeBaja(categoria);
+        }, editar(id, "B-1X"));
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        JsonNode cuerpo = json.readTree(r.getResponse().getContentAsString());
+        assertThat(cuerpo.get("activo").asBoolean()).isFalse();
+        assertThat(cuerpo.get("codigo").asString()).isEqualTo("B-1X");
+        assertThat(equipoActivo(id)).isFalse();
+        assertThat(codigos()).containsExactly("B-1X");
+        assertThat(categoriaActiva()).isFalse();
+    }
+
+    /**
+     * L5: editar durante la baja del propio equipo ({@link EquipoService#darDeBaja}, sin confirmar) no la deshace: el
+     * equipo queda dado de baja con los datos editados. El {@code flush} hace que la baja tome el bloqueo de la fila
+     * antes del PUT, como pasa cuando el UPDATE de la baja llega primero.
+     */
+    @Test
+    void editarDuranteLaBajaDelEquipoNoLaDeshace() throws Exception {
+        UUID id = equipos.crear(planta.getId(), bomba("B-1", categoria)).id();
+
+        MvcResult r = mientrasOtraTransaccionNoConfirma(() -> {
+            equipos.darDeBaja(id);
+            entityManager.flush();
+        }, editar(id, "B-1X"));
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(json.readTree(r.getResponse().getContentAsString()).get("activo").asBoolean()).isFalse();
+        assertThat(equipoActivo(id)).isFalse();
+        assertThat(codigos()).containsExactly("B-1X");
+        assertThat(categoriaActiva()).isTrue();
+    }
+
     /**
      * Otra transacción crea "B-1" en otra categoría y no confirma. Crear "b-1" no lo ve al verificar el código, así que
      * el índice único decide: el alta espera y, al confirmarse la otra, responde 409 CODIGO_DUPLICADO (no 500).
+     * <p>
+     * R3-002: que el pedido pase por el índice (y no por la verificación previa) lo prueba la espera que comprueba
+     * {@link #mientrasOtraTransaccionNoConfirma}: las categorías son distintas, así que lo único que puede hacer esperar
+     * al alta es el índice único sobre la fila sin confirmar; si la verificación previa la hubiera visto, habría
+     * respondido enseguida. Con la traducción del índice desactivada este test responde 500 (comprobado). El camino
+     * también se prueba sin tiempos con dobles en {@link EquipoServiceTest}.
      */
     @Test
     void crearMientrasOtroAltaConElMismoCodigoNoConfirmaDa409CodigoDuplicado() throws Exception {

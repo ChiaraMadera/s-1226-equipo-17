@@ -1,13 +1,16 @@
 package com.fieldflow.catalogo;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -38,11 +41,28 @@ public class CategoriaService {
         this.categorias = categorias;
     }
 
-    /** {@code texto} busca dentro del nombre sin distinguir mayúsculas; vacío lista todas. */
+    /**
+     * {@code texto} busca dentro del nombre sin distinguir mayúsculas; vacío lista todas. {@code cantidadEquipos} de
+     * toda la página sale de una sola consulta agrupada ({@link #equiposActivosPorCategoria}, R4-001), con el mismo
+     * criterio que {@link #equiposActivos}.
+     */
     @Transactional(readOnly = true)
     public PaginaResponse<CategoriaResumenResponse> listar(String texto, boolean activo, PaginaRequest pagina) {
-        return PaginaResponse.de(categorias.buscar(activo, patron(texto), pagina.aPageRequest(POR_NOMBRE)),
-                c -> CategoriaResumenResponse.de(c, equiposActivos(c.getId())));
+        Page<Categoria> encontradas = categorias.buscar(activo, patron(texto), pagina.aPageRequest(POR_NOMBRE));
+        Map<UUID, Long> cantidades = equiposActivosPorCategoria(
+                encontradas.getContent().stream().map(Categoria::getId).toList());
+        return PaginaResponse.de(encontradas,
+                c -> CategoriaResumenResponse.de(c, cantidades.getOrDefault(c.getId(), 0L)));
+    }
+
+    /** Equipos activos de cada categoría de {@code ids}, en una sola consulta; las que no tienen no aparecen. */
+    private Map<UUID, Long> equiposActivosPorCategoria(List<UUID> ids) {
+        Map<UUID, Long> cantidades = new HashMap<>();
+        if (!ids.isEmpty()) {
+            categorias.contarEquiposActivosPorCategoria(ids)
+                    .forEach(fila -> cantidades.put((UUID) fila[0], ((Number) fila[1]).longValue()));
+        }
+        return cantidades;
     }
 
     @Transactional(readOnly = true)
@@ -114,8 +134,8 @@ public class CategoriaService {
     }
 
     /**
-     * Equipos activos de la categoría (CU-04). Es el único cálculo: lo usan el listado ({@code cantidadEquipos}) y la
-     * baja (409 CATEGORIA_CON_EQUIPOS). En la baja se llama con la categoría ya bloqueada: un alta de equipo en curso
+     * Equipos activos de una categoría (CU-04), para la baja (409 CATEGORIA_CON_EQUIPOS). El listado usa la versión
+     * agrupada por página ({@link #equiposActivosPorCategoria}), con el mismo criterio (equipos con {@code activo}). En la baja se llama con la categoría ya bloqueada: un alta de equipo en curso
      * (que también la bloquea, {@code EquipoService#crear}) termina antes y este conteo la ve.
      */
     long equiposActivos(UUID categoriaId) {

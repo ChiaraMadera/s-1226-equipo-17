@@ -323,6 +323,20 @@ class EquipoIntegrationTest {
     }
 
     /** CA: código con espacios → 400 en codigo con "El código no puede tener espacios." y no se guarda. */
+    /**
+     * A1 (verificador): un espacio no separable (U+00A0, U+2007, U+202F) o de ancho cero (U+200B, U+FEFF) también es
+     * un espacio; trim() no los quita.
+     */
+    @Test
+    void codigoConEspacioNoSeparableDa400() throws Exception {
+        for (String codigo : List.of("COMP\u00A0014", "COMP-014\u00A0", "COMP\u2007014", "COMP\u202F014",
+                "COMP\u200B014", "\uFEFFCOMP-014")) {
+            esValidacion(conAdmin(post(rutaEquipos(planta)), compresor(codigo)), "codigo",
+                    "El código no puede tener espacios.");
+        }
+        assertThat(cantidadEquipos()).isZero();
+    }
+
     @Test
     void codigoConEspaciosDa400EnCodigoYNoGuardaNada() throws Exception {
         esValidacion(conAdmin(post(rutaEquipos(planta)), compresor("COMP 014")), "codigo",
@@ -403,6 +417,19 @@ class EquipoIntegrationTest {
                     equipo("C-1", "Compresor", MAQUINARIA, valores(HOROMETRO, valor))), "atributos." + HOROMETRO,
                     mensaje);
         }
+        assertThat(cantidadEquipos()).isZero();
+    }
+
+    /**
+     * R3-001: el número se lee exacto (ValorExacto). 1.0000000000000001 tiene 16 decimales: como double sería 1.0 y se
+     * aceptaría. Se envía el JSON a mano para que ningún serializador lo redondee.
+     */
+    @Test
+    void datoNumericoConMasDecimalesQueUnDoubleSeLeeExactoYDa400() throws Exception {
+        String cuerpo = "{\"codigo\":\"C-1\",\"nombre\":\"Compresor\",\"categoriaId\":\"" + MAQUINARIA
+                + "\",\"atributos\":{\"" + HOROMETRO + "\":1.0000000000000001}}";
+        esValidacion(conAdmin(post(rutaEquipos(planta)).contentType(MediaType.APPLICATION_JSON).content(cuerpo)),
+                "atributos." + HOROMETRO, "El dato 'Horómetro' debe ser un número válido.");
         assertThat(cantidadEquipos()).isZero();
     }
 
@@ -749,6 +776,30 @@ class EquipoIntegrationTest {
 
         JsonNode lista = leer(conAdmin(get("/api/categorias").param("texto", "Bombas")));
         assertThat(lista.get("contenido").get(0).get("cantidadEquipos").asLong()).isEqualTo(2);
+    }
+
+    /**
+     * R4-001: en una página con varias categorías, cada una trae sus equipos activos (la consulta agrupada de la página
+     * da el mismo resultado que contar una por una), y una sin equipos trae 0.
+     */
+    @Test
+    void cantidadEquiposEnUnaPaginaConVariasCategorias() throws Exception {
+        String bombas = crearCategoria("Bombas", List.of()).get("id").asString();
+        crearCategoria("Motores", List.of());
+        String valvulas = crearCategoria("Válvulas", List.of()).get("id").asString();
+        crear(planta, equipo("B-1", "Bomba", bombas, null));
+        crear(deposito, equipo("B-2", "Bomba", bombas, null));
+        crear(planta, equipo("V-1", "Válvula", valvulas, null));
+        String deBaja = crear(planta, equipo("V-2", "Válvula", valvulas, null));
+        conAdmin(delete("/api/equipos/" + deBaja)).andExpect(status().isNoContent());
+        crear(planta, compresor("C-1"));
+
+        Map<String, Long> cantidades = new HashMap<>();
+        leer(conAdmin(get("/api/categorias")).andExpect(status().isOk())).get("contenido").forEach(
+                c -> cantidades.put(c.get("nombre").asString(), c.get("cantidadEquipos").asLong()));
+        assertThat(cantidades).containsEntry("Bombas", 2L).containsEntry("Motores", 0L)
+                .containsEntry("Válvulas", 1L).containsEntry("Maquinaria pesada", 1L)
+                .containsEntry("Climatización", 0L);
     }
 
     /**
