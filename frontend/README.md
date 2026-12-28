@@ -13,7 +13,9 @@ npm run build    # build de producción (incluye el service worker)
 ## Tests E2E (Playwright)
 
 Los tests de `e2e/` recorren la app en Chromium contra el backend real y una base de prueba:
-login del admin → crear cliente → detalle → crear, editar y dar de baja una sede → dar de baja el cliente,
+login del admin → crear cliente → detalle → crear, editar y dar de baja una sede → dar de baja el cliente;
+categorías de equipo (CU-13): crear una con datos, editarla (reordenar, quitar y agregar datos) y darla de baja;
+tipos de servicio (CU-14): crear uno con su checklist en una categoría nueva, editarlo, clonarlo y dar de baja los dos;
 y login con credenciales malas. Cada corrida usa nombres con la hora, así que se pueden repetir contra la misma base.
 En CI corren en el job `e2e` de `.github/workflows/ci.yml`.
 

@@ -2,6 +2,7 @@ import { createBrowserRouter, Navigate, type RouteObject } from 'react-router'
 import { LoginPage } from '../features/auth/LoginPage'
 import { ClienteDetallePage } from '../features/clientes/ClienteDetallePage'
 import { CategoriasPage } from '../features/catalogo/CategoriasPage'
+import { TiposServicioPage } from '../features/catalogo/TiposServicioPage'
 import { ClientesPage } from '../features/clientes/ClientesPage'
 import { TecnicosPage } from '../features/tecnicos/TecnicosPage'
 import { Pendiente } from '../shared/components/Pendiente'
@@ -32,7 +33,7 @@ export const rutas: RouteObject[] = [
         children: [
           { index: true, element: <Navigate to="categorias" replace /> },
           { path: 'categorias', element: <CategoriasPage /> },
-          { path: 'tipos-servicio', element: <Pendiente titulo="Tipos de servicio" cu="CU-14" /> },
+          { path: 'tipos-servicio', element: <TiposServicioPage /> },
         ],
       },
     ],
