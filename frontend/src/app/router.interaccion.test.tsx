@@ -19,7 +19,7 @@ const renderizarEn = (ruta: string) => {
   return router
 }
 
-describe('Rutas del admin: Configuración (CU-13)', () => {
+describe('Rutas del admin: Configuración (CU-13, CU-14)', () => {
   beforeEach(() => {
     localStorage.clear()
     guardarSesion({
@@ -42,5 +42,19 @@ describe('Rutas del admin: Configuración (CU-13)', () => {
     const submenu = screen.getByRole('navigation', { name: 'Configuración' })
     expect(within(submenu).getByRole('link', { name: 'Categorías de equipo' })).toHaveAttribute('aria-current', 'page')
     expect(within(submenu).getByRole('link', { name: 'Tipos de servicio' })).toBeInTheDocument()
+  })
+
+  it('"Tipos de servicio" abre su pantalla dentro del mismo <main>', async () => {
+    const usuario = userEvent.setup()
+    const router = renderizarEn('/admin/configuracion/categorias')
+
+    const submenu = screen.getByRole('navigation', { name: 'Configuración' })
+    await usuario.click(within(submenu).getByRole('link', { name: 'Tipos de servicio' }))
+
+    expect(await screen.findByRole('heading', { name: 'Tipos de servicio', level: 1 })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/admin/configuracion/tipos-servicio')
+    expect(within(submenu).getByRole('link', { name: 'Tipos de servicio' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByText(/^Pendiente/)).not.toBeInTheDocument()
+    expect(screen.getAllByRole('main')).toHaveLength(1)
   })
 })
