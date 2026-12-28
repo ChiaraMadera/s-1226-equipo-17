@@ -1,5 +1,5 @@
 import { BotonCerrarSesion } from '../features/auth/BotonCerrarSesion'
-import { Link, Outlet } from 'react-router'
+import { Link, NavLink, Outlet } from 'react-router'
 
 export function AdminLayout() {
   return (
@@ -18,6 +18,19 @@ export function AdminLayout() {
       </header>
       <Outlet />
     </>
+  )
+}
+
+// Submenú de Configuración: categorías de equipo (CU-13) y tipos de servicio (CU-14), como en el wireframe 12.
+export function ConfiguracionLayout() {
+  return (
+    <main style={{ padding: 'var(--espacio)', display: 'grid', gap: 'var(--espacio)' }}>
+      <nav aria-label="Configuración" style={{ display: 'flex', gap: 'var(--espacio)' }}>
+        <NavLink to="categorias">Categorías de equipo</NavLink>
+        <NavLink to="tipos-servicio">Tipos de servicio</NavLink>
+      </nav>
+      <Outlet />
+    </main>
   )
 }
 

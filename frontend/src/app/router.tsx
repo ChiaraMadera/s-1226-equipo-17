@@ -1,14 +1,16 @@
-import { createBrowserRouter, Navigate } from 'react-router'
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router'
 import { LoginPage } from '../features/auth/LoginPage'
 import { ClienteDetallePage } from '../features/clientes/ClienteDetallePage'
+import { CategoriasPage } from '../features/catalogo/CategoriasPage'
 import { ClientesPage } from '../features/clientes/ClientesPage'
 import { TecnicosPage } from '../features/tecnicos/TecnicosPage'
 import { Pendiente } from '../shared/components/Pendiente'
 import { Inicio } from './Inicio'
-import { AdminLayout, TecnicoLayout } from './layouts'
+import { AdminLayout, ConfiguracionLayout, TecnicoLayout } from './layouts'
 import { RequireRol } from './RequireRol'
 
-export const router = createBrowserRouter([
+// Las rutas se exportan aparte para probarlas con un router en memoria.
+export const rutas: RouteObject[] = [
   { path: '/', element: <Inicio /> },
   { path: '/login', element: <LoginPage /> },
   {
@@ -24,7 +26,15 @@ export const router = createBrowserRouter([
       { path: 'clientes', element: <ClientesPage /> },
       { path: 'clientes/:clienteId', element: <ClienteDetallePage /> },
       { path: 'tecnicos', element: <TecnicosPage /> },
-      { path: 'configuracion', element: <Pendiente titulo="Configuración" cu="CU-13, CU-14" /> },
+      {
+        path: 'configuracion',
+        element: <ConfiguracionLayout />,
+        children: [
+          { index: true, element: <Navigate to="categorias" replace /> },
+          { path: 'categorias', element: <CategoriasPage /> },
+          { path: 'tipos-servicio', element: <Pendiente titulo="Tipos de servicio" cu="CU-14" /> },
+        ],
+      },
     ],
   },
   {
@@ -41,4 +51,6 @@ export const router = createBrowserRouter([
     ],
   },
   { path: '*', element: <Inicio /> },
-])
+]
+
+export const router = createBrowserRouter(rutas)
