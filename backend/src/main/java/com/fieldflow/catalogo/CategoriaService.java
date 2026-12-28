@@ -1,13 +1,16 @@
 package com.fieldflow.catalogo;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -38,11 +41,28 @@ public class CategoriaService {
         this.categorias = categorias;
     }
 
-    /** {@code texto} busca dentro del nombre sin distinguir mayúsculas; vacío lista todas. */
+    /**
+     * {@code texto} busca dentro del nombre sin distinguir mayúsculas; vacío lista todas. {@code cantidadEquipos} de
+     * toda la página sale de una sola consulta agrupada ({@link #equiposActivosPorCategoria}, R4-001), con el mismo
+     * criterio que {@link #equiposActivos}.
+     */
     @Transactional(readOnly = true)
     public PaginaResponse<CategoriaResumenResponse> listar(String texto, boolean activo, PaginaRequest pagina) {
-        return PaginaResponse.de(categorias.buscar(activo, patron(texto), pagina.aPageRequest(POR_NOMBRE)),
-                c -> CategoriaResumenResponse.de(c, equiposActivos(c.getId())));
+        Page<Categoria> encontradas = categorias.buscar(activo, patron(texto), pagina.aPageRequest(POR_NOMBRE));
+        Map<UUID, Long> cantidades = equiposActivosPorCategoria(
+                encontradas.getContent().stream().map(Categoria::getId).toList());
+        return PaginaResponse.de(encontradas,
+                c -> CategoriaResumenResponse.de(c, cantidades.getOrDefault(c.getId(), 0L)));
+    }
+
+    /** Equipos activos de cada categoría de {@code ids}, en una sola consulta; las que no tienen no aparecen. */
+    private Map<UUID, Long> equiposActivosPorCategoria(List<UUID> ids) {
+        Map<UUID, Long> cantidades = new HashMap<>();
+        if (!ids.isEmpty()) {
+            categorias.contarEquiposActivosPorCategoria(ids)
+                    .forEach(fila -> cantidades.put((UUID) fila[0], ((Number) fila[1]).longValue()));
+        }
+        return cantidades;
     }
 
     @Transactional(readOnly = true)
@@ -114,11 +134,12 @@ public class CategoriaService {
     }
 
     /**
-     * Equipos activos de la categoría. CU-04: todavía no existen los equipos, así que siempre es 0. Es el único
-     * lugar a reemplazar por la consulta real (lo usan el listado y la baja).
+     * Equipos activos de una categoría (CU-04), para la baja (409 CATEGORIA_CON_EQUIPOS). El listado usa la versión
+     * agrupada por página ({@link #equiposActivosPorCategoria}), con el mismo criterio (equipos con {@code activo}). En la baja se llama con la categoría ya bloqueada: un alta de equipo en curso
+     * (que también la bloquea, {@code EquipoService#crear}) termina antes y este conteo la ve.
      */
     long equiposActivos(UUID categoriaId) {
-        return 0;
+        return categorias.contarEquiposActivos(categoriaId);
     }
 
     /** El nombre es único entre las categorías activas: solo cuenta si {@code categoria} está activa. */
@@ -140,10 +161,11 @@ public class CategoriaService {
      * contención sostenida se vea en los logs.
      * <p>
      * CU-14 S3: {@link TipoServicioService} también la usa al crear y al clonar un tipo de servicio, para que el alta
-     * y la baja de la categoría se esperen una a otra y el {@code activo} que se verifica sea el confirmado. Tiene que
-     * llamarse dentro de una transacción: el bloqueo dura hasta que termina.
+     * y la baja de la categoría se esperen una a otra y el {@code activo} que se verifica sea el confirmado. CU-04 S3:
+     * {@code EquipoService} la usa al crear un equipo, por el mismo motivo (por eso es pública). Tiene que llamarse
+     * dentro de una transacción: el bloqueo dura hasta que termina.
      */
-    Categoria buscarParaModificar(UUID id) {
+    public Categoria buscarParaModificar(UUID id) {
         try {
             return categorias.buscarParaModificar(id).orElseThrow(CategoriaService::categoriaNoEncontrada);
         } catch (CannotAcquireLockException ex) {

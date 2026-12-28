@@ -22,6 +22,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -59,6 +60,8 @@ class ClienteIntegrationTest {
     SedeRepository sedes;
     @Autowired
     PasswordEncoder passwordEncoder;
+    @Autowired
+    JdbcTemplate jdbc;
 
     private final ObjectMapper json = new ObjectMapper();
 
@@ -66,6 +69,7 @@ class ClienteIntegrationTest {
 
     @BeforeEach
     void cargarDatos() throws Exception {
+        jdbc.update("delete from equipos"); // CU-04: referencian a las sedes
         sedes.deleteAll();
         clientes.deleteAll();
         usuarios.deleteAll();

@@ -38,7 +38,7 @@ Lo que los issues no cuentan:
 
 - La **definición** de cada dato es una fila de `atributos_categoria` (`id`, `categoria_id`, `nombre`, `tipo_dato`, `unidad`, `opciones`, `obligatorio`, `posicion`, `activo`), mapeada por `AtributoCategoria`. Así cada dato tiene un `id` estable que CU-04 usa como clave de los valores.
 - Solo `opciones` (las opciones de un dato `LISTA`) es una columna `JSONB`, mapeada como `List<String>` con `@JdbcTypeCode(SqlTypes.JSON)`.
-- Los **valores** de cada equipo van en `JSONB` con clave = `id` del dato (`CLAUDE.md`, "Stack" y CU-04). La tabla de equipos todavía no existe: **pendiente** (CU-04).
+- Los **valores** de cada equipo van en `JSONB` con clave = `id` del dato (`CLAUDE.md`, "Stack" y CU-04). La tabla `equipos` la crea V8 (CU-04, ver el [ADR 0009](0009-valores-de-equipos-en-jsonb-y-bloqueo-de-la-categoria.md)).
 - Baja lógica en las dos tablas. Un dato que se quita queda `activo = false` y no se borra, para conservar los valores ya cargados en los equipos. Si después vuelve con su `id`, se reactiva.
 - El nombre de una categoría es único entre las activas sin distinguir mayúsculas, con un índice único parcial: `categorias_nombre_activo_unico ON categorias (lower(nombre)) WHERE activo`. Si dos altas simultáneas pasan la verificación previa, la base rechaza la segunda y `CategoriaService.guardar()` la traduce al mismo `409 CATEGORIA_DUPLICADA`.
 - Todas las reglas de la lista de datos están en un solo método, `Categoria.definirAtributos()`. Valida todo antes de cambiar algo (`404 ATRIBUTO_NO_ENCONTRADO`, `409 ATRIBUTO_TIPO_NO_EDITABLE`).
@@ -72,5 +72,5 @@ Lo que los issues no cuentan:
 - **Good:** la unicidad del nombre la garantiza la base, también con pedidos simultáneos.
 - **Bad:** un dato sin `id` con el mismo nombre y tipo que uno dado de baja lo reactiva, en lugar de crear uno nuevo. Es intencional, pero puede sorprender.
 - **Bad:** si alguien retiene el bloqueo más de 5 segundos, la otra edición o baja falla en lugar de esperar. Responde `409 CATEGORIA_OCUPADA` (antes caía en el manejador genérico, `500 ERROR_INTERNO`, ADR 0003; corregido en fix/cu-13-timeout-bloqueo y probado en `CategoriaBloqueoIntegrationTest` contra Postgres). El código y el mensaje no están en el issue #13: hay que confirmarlos.
-- **Bad:** `CategoriaService.equiposActivos()` devuelve siempre 0 hasta CU-04, así que hoy `cantidadEquipos` es 0 y `409 CATEGORIA_CON_EQUIPOS` no puede ocurrir.
-- **Follow-ups:** al implementar CU-04, crear la tabla de equipos con los valores en `JSONB`, reemplazar `equiposActivos()` por la consulta real y validar los valores contra los datos activos de la categoría. Los tipos de servicio ([CU-14](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/14)) y su checklist también están pendientes.
+- **Resuelto en CU-04:** `CategoriaService.equiposActivos()` devolvía siempre 0, así que `cantidadEquipos` era 0 y `409 CATEGORIA_CON_EQUIPOS` no podía ocurrir. Desde CU-04 cuenta los equipos activos reales (`CategoriaRepository.contarEquiposActivos`), crear un equipo bloquea la categoría como su baja, y los valores se validan contra los datos activos de la categoría (ADR 0009).
+- **Follow-ups:** los tipos de servicio ([CU-14](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/14)) y su checklist también están pendientes.

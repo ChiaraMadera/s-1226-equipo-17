@@ -78,7 +78,7 @@ flowchart TB
     clientes["clientes<br/>clientes y sedes<br/>(CU-02, CU-03)"]
     catalogo["catalogo<br/>categorías y sus datos,<br/>tipos de servicio y checklist<br/>(CU-13, CU-14)"]
 
-    equipos["equipos<br/>(pendiente, CU-04, CU-09)"]
+    equipos["equipos<br/>equipos de cada sede con los datos<br/>de su categoría (CU-04; historial CU-09 pendiente)"]
     ordenes["ordenes<br/>(pendiente, CU-06 a CU-08, CU-11)"]
     evidencia["evidencia<br/>(pendiente, fotos)"]
     sync["sync<br/>(pendiente, CU-10, CU-12)"]
@@ -86,9 +86,13 @@ flowchart TB
     auth --> comun
     clientes --> comun
     catalogo --> comun
+    equipos --> comun
+    equipos -- "SedeService.buscarSede" --> clientes
+    equipos -- "CategoriaService.buscarParaModificar" --> catalogo
+    catalogo -. "cuenta equipos activos (consulta JPQL)" .-> equipos
 
     classDef pendiente stroke-dasharray: 5 5,color:#666
-    class equipos,ordenes,evidencia,sync pendiente
+    class ordenes,evidencia,sync pendiente
 ```
 
 | Paquete | Qué hay hoy | Rutas |
@@ -96,8 +100,11 @@ flowchart TB
 | `com.fieldflow.auth` | `AuthController`, `AuthService`, `TokenService`, `AdminInicial`, `TecnicoController`, `TecnicoService`, entidad `Usuario`, enum `Rol` | `POST /api/auth/login`; `GET`, `POST /api/tecnicos`; `GET`, `PUT`, `DELETE /api/tecnicos/{id}` |
 | `com.fieldflow.clientes` | `ClienteController`, `SedeController`, sus services, entidades `Cliente` y `Sede` | `GET`, `POST /api/clientes`; `GET`, `PUT`, `DELETE /api/clientes/{id}`; `GET`, `POST /api/clientes/{clienteId}/sedes`; `GET`, `PUT`, `DELETE /api/sedes/{id}` |
 | `com.fieldflow.catalogo` | `CategoriaController`, `CategoriaService`, entidades `Categoria` y `AtributoCategoria`, enum `TipoDato`; `TipoServicioController`, `TipoServicioService`, entidad `TipoServicio` con sus ítems `ItemChecklist` en JSONB, enum `TipoRespuesta` | `GET`, `POST /api/categorias`; `GET`, `PUT`, `DELETE /api/categorias/{id}`; `GET`, `POST /api/tipos-servicio`; `GET`, `PUT`, `DELETE /api/tipos-servicio/{id}`; `POST /api/tipos-servicio/{id}/clonaciones` |
+| `com.fieldflow.equipos` | `EquipoController`, `EquipoService`, entidad `Equipo` con los valores de los datos de su categoría en JSONB, `DatosDeEquipo` (reglas de esos valores) | `GET`, `POST /api/sedes/{sedeId}/equipos`; `GET`, `PUT`, `DELETE /api/equipos/{id}` |
 | `com.fieldflow.comun` | errores, seguridad, paginación y configuración compartidas | — |
-| `com.fieldflow.equipos`, `ordenes`, `evidencia`, `sync` | solo `package-info.java` | ninguna todavía |
+| `com.fieldflow.ordenes`, `evidencia`, `sync` | solo `package-info.java` | ninguna todavía |
+
+Dependencias entre módulos (por service público, no por repositorio ajeno): `equipos` usa `SedeService.buscarSede` (404 `SEDE_NO_ENCONTRADA`) y `CategoriaService.buscarParaModificar` (categoría bloqueada). En sentido inverso, `CategoriaRepository` cuenta los equipos activos con consultas JPQL sobre la entidad `Equipo`, con el mismo criterio: `contarEquiposActivosPorCategoria` da `cantidadEquipos` de toda una página del listado en una sola consulta agrupada, y `contarEquiposActivos` decide el `409 CATEGORIA_CON_EQUIPOS` de la baja (`CategoriaService.equiposActivos`).
 
 Fuera de `/api` hay rutas públicas de infraestructura: `/actuator/health/**`, `/v3/api-docs/**` y `/swagger-ui/**` (más `/swagger-ui.html`).
 
@@ -107,6 +114,7 @@ Reglas de diseño que ya se cumplen en el código:
 - **Errores de negocio:** el service lanza `NegocioException(status, codigo, mensaje)` con el código y el texto del issue; el controller no arma errores.
 - **Bajas lógicas:** `DELETE` marca `activo = false` (`darDeBaja()` en la entidad) y responde `204`, aunque ya estuviera dado de baja.
 - **Concurrencia en categorías:** editar o dar de baja una categoría la carga con bloqueo de escritura (`CategoriaRepository.buscarParaModificar`, `SELECT ... FOR UPDATE` con espera máxima de 5 segundos). La columna `version` (`@Version`) queda como respaldo. Los tipos de servicio siguen el mismo criterio (`TipoServicioRepository.buscarParaModificar`, `409 TIPO_SERVICIO_OCUPADO`), y crear o clonar un tipo bloquea también su categoría con `CategoriaService.buscarParaModificar` para no chocar con una baja simultánea (`409 CATEGORIA_INACTIVA` o, si vence la espera, `409 CATEGORIA_OCUPADA`; ver el [ADR 0008](adr/0008-checklist-de-tipos-de-servicio-en-jsonb.md)).
+- **Concurrencia entre equipos y su categoría (CU-04 S3):** crear un equipo carga la categoría con el mismo bloqueo (`CategoriaService.buscarParaModificar`) y verifica `activo` con el bloqueo tomado; la baja de la categoría cuenta los equipos activos también con el bloqueo tomado. Así un alta y una baja simultáneas se ordenan: si la baja confirma primero, el alta responde `409 CATEGORIA_INACTIVA`; si el alta va primero, la baja espera, cuenta el equipo nuevo y responde `409 CATEGORIA_CON_EQUIPOS`. Nunca queda un equipo activo en una categoría dada de baja. Editar un equipo **no** bloquea la categoría: no cambia el estado del equipo ni su categoría, y una edición simultánea de los datos de la categoría (quitar un dato, agregar uno obligatorio, cambiar opciones) deja el mismo resultado que si una hubiera ido antes que la otra, porque esos cambios ya conservan los valores guardados y no invalidan los equipos existentes. **Editar nunca escribe `activo`:** `Equipo` lleva `@DynamicUpdate`, así que el UPDATE de una edición solo toca las columnas que cambiaron. Un `PUT` simultáneo con la baja del equipo (o con la de su categoría, que exige darlo de baja antes) espera el bloqueo de la fila, no deshace la baja y responde `200` con el estado confirmado (`activo: false`, se relee con `refresh`); la baja escribe solo `activo` y no pisa la edición. Así el invariante "ningún equipo activo en una categoría dada de baja" vale también con ediciones simultáneas. El código único lo garantiza el índice `equipos_codigo_unico` también con altas simultáneas (`409 CODIGO_DUPLICADO`). Ver el [ADR 0009](adr/0009-valores-de-equipos-en-jsonb-y-bloqueo-de-la-categoria.md).
 - **Configuración propia** con el prefijo `fieldflow` (`FieldflowProperties`): CORS, encabezado secreto de Cloudflare, JWT y administrador inicial.
 
 ## Frontend: organizado por funcionalidad
@@ -210,7 +218,7 @@ Todos los errores salen con la misma forma, `ErrorApi`:
 
 | Origen | Status y código |
 | --- | --- |
-| `NegocioException` lanzada por un service | el status y el código del issue (por ejemplo, `409 EMAIL_DUPLICADO`, `404 CLIENTE_NO_ENCONTRADO`). Puede traer `campos` cuando una regla de campo necesita datos guardados (por ejemplo, `400 VALIDACION` en `categoriaId` "La categoría no se puede cambiar.", CU-14) |
+| `NegocioException` lanzada por un service | el status y el código del issue (por ejemplo, `409 EMAIL_DUPLICADO`, `404 CLIENTE_NO_ENCONTRADO`). Puede traer `campos` cuando una regla de campo necesita datos guardados (por ejemplo, `400 VALIDACION` en `categoriaId` "La categoría no se puede cambiar.", CU-14 y CU-04, o en `atributos.{id}` con los valores de los datos de un equipo, que dependen de su categoría guardada, CU-04) |
 | Bean Validation del cuerpo (`@Valid`) | `400 VALIDACION`, un mensaje por campo en `campos`; `mensaje` es el del primero |
 | Parámetro de ruta o consulta con tipo inválido | `400 VALIDACION` con el nombre del parámetro en `campos` |
 | Cuerpo ilegible | `400 VALIDACION` |
@@ -225,10 +233,10 @@ Los errores de la API los traduce `comun/error/ManejadorErrores`; los `401` y `4
 
 ## Paginación común
 
-Todas las listas (`/api/tecnicos`, `/api/clientes`, `/api/clientes/{clienteId}/sedes`, `/api/categorias`, `/api/tipos-servicio`) usan `comun/paginacion`:
+Todas las listas (`/api/tecnicos`, `/api/clientes`, `/api/clientes/{clienteId}/sedes`, `/api/sedes/{sedeId}/equipos`, `/api/categorias`, `/api/tipos-servicio`) usan `comun/paginacion`:
 
 - **Pedido:** `PaginaRequest` recibe `?pagina=0&tamano=20` (esos son los valores por defecto). `pagina` no puede ser negativa y `tamano` va de 1 a 100; `PaginaEnRango` además rechaza una página cuyo desplazamiento no cabe en un `int`. Fuera de rango, `400 VALIDACION` con `campos.pagina` o `campos.tamano`.
-- **Filtros:** `activo` vale `true` por defecto en todas; `texto` (búsqueda sin mayúsculas) está en técnicos, clientes, categorías y tipos de servicio; tipos de servicio además filtra por `categoriaId`.
+- **Filtros:** `activo` vale `true` por defecto en todas; `texto` (búsqueda sin mayúsculas) está en técnicos, clientes, equipos (en código y nombre), categorías y tipos de servicio; equipos y tipos de servicio además filtran por `categoriaId`.
 - **Respuesta:** `PaginaResponse` → `{ contenido, pagina, tamano, totalElementos, totalPaginas }`. En el frontend la tipa `api/paginacion.ts`, y `shared/paginacion/paginaEnRango.ts` vuelve a la última página válida si la actual quedó vacía (por ejemplo, después de una baja).
 
 ## Pendiente
@@ -237,7 +245,7 @@ Nada de esta sección existe todavía en el código. Se describe según los issu
 
 | Parte | CU e issue | Dónde va a ir |
 | --- | --- | --- |
-| Equipos de cada sede, con los datos de su categoría | CU-04 [#4](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/4) | paquete `equipos` |
+| Pantalla de equipos (dentro del detalle de la sede) | CU-04 [#4](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/4) (el backend ya está) | `features/clientes/` |
 | Historial del equipo | CU-09 [#9](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/9) | paquete `equipos` |
 | Pantalla de categorías | CU-13 [#13](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/13) (el backend ya está) | `features/catalogo/` |
 | Pantalla de tipos de servicio y checklists | CU-14 [#14](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/14) (el backend ya está) | `features/catalogo/` |
@@ -245,7 +253,7 @@ Nada de esta sección existe todavía en el código. Se describe según los issu
 | Mis OT y descarga al celular | CU-10 [#10](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/10) | paquetes `ordenes` y `sync`, `features/mis-ot/`, `sync/`, `db/` |
 | Ejecutar una OT sin conexión | CU-11 [#11](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/11) | `features/ejecucion/`, `db/`, `sync/` |
 | Sincronizar y subir fotos | CU-12 [#12](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/12) | paquetes `sync` y `evidencia`, `sync/` |
-| `409 ..._CON_OT_ABIERTAS` al dar de baja clientes, sedes y técnicos, y `CATEGORIA_CON_EQUIPOS` real | depende de CU-04 y CU-06 | hoy `CategoriaService.equiposActivos` devuelve siempre 0 |
+| `409 ..._CON_OT_ABIERTAS` al dar de baja clientes, sedes, equipos y técnicos | depende de CU-06 | `ClienteService`, `SedeService`, `EquipoService` y `TecnicoService` todavía no miran las OT |
 
 ### Flujo sin conexión (pendiente, CU-10 a CU-12)
 
