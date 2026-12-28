@@ -19,6 +19,14 @@ export function useCategorias(filtro: FiltroCategorias) {
   })
 }
 
+// Las categorías que se ofrecen para elegir (filtro y alta de tipos de servicio, CU-14): solo las activas, hasta 100
+// (el máximo de `tamano`), ordenadas por nombre.
+const FILTRO_ACTIVAS: FiltroCategorias = { texto: '', activo: true, pagina: 0, tamano: 100 }
+
+export function useCategoriasActivas() {
+  return useCategorias(FILTRO_ACTIVAS)
+}
+
 export function useCategoria(id: string) {
   return useQuery({ queryKey: [CLAVE, 'detalle', id], queryFn: () => obtenerCategoria(id) })
 }

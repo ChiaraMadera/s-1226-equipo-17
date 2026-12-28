@@ -12,6 +12,7 @@ import {
   MAXIMO_DATOS,
   type DatosCategoriaFormulario,
 } from './esquemaCategoria'
+import { MensajeError } from './MensajeError'
 import { AVISO_QUITAR_DATO } from './textosCategoria'
 
 interface Props {
@@ -24,13 +25,6 @@ interface Props {
 
 const campo = { display: 'grid', gap: 4 } as const
 const ayuda = { color: 'var(--color-suave)' } as const
-
-const MensajeError = ({ mensaje }: { mensaje?: string }) =>
-  mensaje ? (
-    <span role="alert" className="error-campo">
-      {mensaje}
-    </span>
-  ) : null
 
 /** Formulario de crear y editar categoría (CU-13): el nombre y debajo la lista ordenada de datos del equipo. */
 export function CategoriaForm({ categoria, guardar, onGuardado, onCancelar }: Props) {

@@ -1,14 +1,11 @@
 import { z } from 'zod'
 import { TIPOS_DATO, type Categoria, type CategoriaRequest, type TipoDato } from './categoriasApi'
+import { MAXIMO_UNIDAD, OPCIONES_LISTA, opcionesValidas, separarOpciones, UNIDAD_LARGA } from './opcionesLista'
+
+export { separarOpciones }
 
 // Mismas reglas y mensajes que el backend (CU-13, issue #13); el servidor tiene la última palabra.
 export const MAXIMO_DATOS = 15
-const MINIMO_OPCIONES = 2
-const MAXIMO_OPCIONES = 20
-const MAXIMO_OPCION = 60
-const MAXIMO_UNIDAD = 20
-
-export const OPCIONES_LISTA = 'Una lista necesita entre 2 y 20 opciones distintas, de hasta 60 caracteres.'
 const NOMBRE_REPETIDO = 'Hay dos datos con el mismo nombre.'
 
 export const ETIQUETAS_TIPO: Record<TipoDato, string> = { TEXTO: 'Texto', NUMERO: 'Número', FECHA: 'Fecha', LISTA: 'Lista' }
@@ -40,20 +37,6 @@ export const datoNuevo = (): DatoFormulario => ({
   obligatorio: false,
 })
 
-/** Opciones escritas separadas por comas: se recortan y se descartan las vacías. */
-export const separarOpciones = (texto: string) =>
-  texto
-    .split(',')
-    .map((o) => o.trim())
-    .filter((o) => o.length > 0)
-
-// Mismo criterio que el backend: de 2 a 20, distintas sin distinguir mayúsculas, de hasta 60 caracteres.
-const opcionesValidas = (opciones: string[]) =>
-  opciones.length >= MINIMO_OPCIONES &&
-  opciones.length <= MAXIMO_OPCIONES &&
-  opciones.every((o) => o.length <= MAXIMO_OPCION) &&
-  new Set(opciones.map((o) => o.toLowerCase())).size === opciones.length
-
 const nombreDato = z
   .string()
   .trim()
@@ -75,7 +58,7 @@ const dato = z
       ctx.addIssue({ code: 'custom', path: ['opciones'], message: OPCIONES_LISTA })
     }
     if (d.tipoDato === 'NUMERO' && d.unidad.trim().length > MAXIMO_UNIDAD) {
-      ctx.addIssue({ code: 'custom', path: ['unidad'], message: 'La unidad no puede superar 20 caracteres.' })
+      ctx.addIssue({ code: 'custom', path: ['unidad'], message: UNIDAD_LARGA })
     }
   })
 
