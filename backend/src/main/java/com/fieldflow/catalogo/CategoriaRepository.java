@@ -42,4 +42,8 @@ public interface CategoriaRepository extends JpaRepository<Categoria, UUID> {
             where c.activo = true and lower(c.nombre) = lower(:nombre) and c.id <> :id
             """)
     boolean existeOtraActivaConNombre(@Param("nombre") String nombre, @Param("id") UUID id);
+
+    /** Equipos activos de la categoría (CU-04, tabla equipos de V8). */
+    @Query("select count(e) from Equipo e where e.categoria.id = :categoriaId and e.activo = true")
+    long contarEquiposActivos(@Param("categoriaId") UUID categoriaId);
 }

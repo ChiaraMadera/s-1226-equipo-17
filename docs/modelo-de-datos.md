@@ -1,10 +1,10 @@
 # Modelo de datos de FieldFlow
 
-Este documento describe las tablas que existen **hoy** en PostgreSQL, tal como las crean las migraciones de Flyway de `backend/src/main/resources/db/migration/` (V1 a V7). Lo que todavía no tiene migración está en [Pendiente](#pendiente). La arquitectura general está en [arquitectura.md](arquitectura.md).
+Este documento describe las tablas que existen **hoy** en PostgreSQL, tal como las crean las migraciones de Flyway de `backend/src/main/resources/db/migration/` (V1 a V8). Lo que todavía no tiene migración está en [Pendiente](#pendiente). La arquitectura general está en [arquitectura.md](arquitectura.md).
 
 ## Reglas generales
 
-- **El esquema cambia solo con Flyway.** Hibernate corre con `ddl-auto: validate`: verifica que las entidades coincidan con las tablas, pero no las crea ni las modifica. Una migración ya mergeada no se edita: se agrega una nueva (`V8__...`). Flyway registra lo aplicado en su propia tabla, `flyway_schema_history`.
+- **El esquema cambia solo con Flyway.** Hibernate corre con `ddl-auto: validate`: verifica que las entidades coincidan con las tablas, pero no las crea ni las modifica. Una migración ya mergeada no se edita: se agrega una nueva (`V9__...`). Flyway registra lo aplicado en su propia tabla, `flyway_schema_history`.
 - **Identificadores:** todas las tablas usan `id UUID` como clave primaria. Los genera la aplicación (`UUID.randomUUID()`), no la base.
 - **Bajas lógicas:** todas las tablas tienen `activo BOOLEAN NOT NULL DEFAULT TRUE`. Dar de baja pone `activo = false`; nunca se borra una fila.
 - **Fechas:** `creado_en TIMESTAMPTZ NOT NULL DEFAULT now()` en todas las tablas, y la conexión JDBC trabaja en UTC.
@@ -77,7 +77,23 @@ erDiagram
         timestamptz creado_en
     }
 
+    equipos {
+        uuid id PK
+        uuid sede_id FK "NOT NULL, no cambia"
+        uuid categoria_id FK "NOT NULL, no cambia"
+        varchar codigo UK "40, en mayúsculas, único entre todos"
+        varchar nombre "120, NOT NULL"
+        varchar marca "80, opcional"
+        varchar modelo "80, opcional"
+        varchar numero_serie "80, opcional"
+        jsonb atributos "valores: clave = id del dato"
+        boolean activo "baja lógica"
+        timestamptz creado_en
+    }
+
     clientes ||--o{ sedes : "tiene"
+    sedes ||--o{ equipos : "tiene"
+    categorias ||--o{ equipos : "clasifica"
     categorias ||--o{ atributos_categoria : "define"
     categorias ||--o{ tipos_servicio : "ofrece"
 ```
@@ -145,6 +161,18 @@ Tipos de servicio de cada categoría, con la plantilla del checklist y las fotos
 
 Issue: [CU-14 #14](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/14).
 
+### `equipos` (V8, CU-04)
+
+Equipos de cada sede, con los valores de los datos de su categoría. Entidad `com.fieldflow.equipos.Equipo`.
+
+- `sede_id` es clave foránea a `sedes (id)` y `categoria_id` a `categorias (id)`, con los **índices `equipos_sede_id` y `equipos_categoria_id`** (no únicos): los equipos se listan por sede y la categoría cuenta sus equipos activos. Un equipo no cambia nunca de sede ni de categoría (`updatable = false`; la API responde `400` "La categoría no se puede cambiar."). No se crea un equipo en una sede o una categoría dadas de baja (`409 SEDE_INACTIVA`, `409 CATEGORIA_INACTIVA`).
+- **Índice único `equipos_codigo_unico` sobre `codigo`:** el código se guarda en mayúsculas y no se repite en todo el sistema, **tampoco entre los equipos dados de baja** (el issue #4 dice "único en todo el sistema" sin limitarlo a los activos). La API responde `409 CODIGO_DUPLICADO` antes de llegar al índice; si dos altas simultáneas pasan esa verificación, el índice rechaza la segunda y se responde el mismo `409`.
+- `atributos` es `JSONB` con un objeto `{ "<id del dato>": valor }` (`CHECK (jsonb_typeof(atributos) = 'object')`): un número en los datos `NUMERO` y un texto en `TEXTO`, `FECHA` (`AAAA-MM-DD`) y `LISTA` (una de sus opciones). Un dato sin valor no tiene clave. Las reglas de cada valor las valida la API contra los datos activos de la categoría (`DatosDeEquipo`). Los valores de un dato que la categoría quitó se conservan, también al editar el equipo, y vuelven a verse si el dato se reactiva con su `id` (ADR 0004). Ver el [ADR 0009](adr/0009-valores-de-equipos-en-jsonb-y-bloqueo-de-la-categoria.md).
+- Crear un equipo bloquea su categoría (`SELECT ... FOR UPDATE`, espera máxima 5 s), como la baja de la categoría: así nunca queda un equipo activo en una categoría dada de baja (`409 CATEGORIA_CON_EQUIPOS`, CU-13). No tiene `version`: el issue no la pide y la API no la expone.
+- Dar de baja un equipo no mira las OT todavía: `409 EQUIPO_CON_OT_ABIERTAS` (propuesta) espera a CU-06.
+
+Issue: [CU-04 #4](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/4).
+
 ### Datos iniciales (V5 y V7)
 
 `V5__categorias_de_ejemplo.sql` carga dos categorías de ejemplo con ids fijos, que se editan y se dan de baja como cualquier otra:
@@ -181,9 +209,8 @@ Estas partes del modelo no tienen migración todavía. Se describen según CLAUD
 
 | Qué | CU e issue | Qué se sabe hoy |
 | --- | --- | --- |
-| Equipos | CU-04 [#4](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/4) | Cada equipo pertenece a una sede y a una categoría. Los valores de los datos de su categoría irán en `JSONB`. Cuando exista, `CategoriaService.equiposActivos` (hoy siempre 0) pasará a contarlos y `CATEGORIA_CON_EQUIPOS` empezará a aplicarse. |
-| Historial del equipo | CU-09 [#9](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/9) | Se arma a partir de las OT del equipo. |
+| Historial del equipo | CU-09 [#9](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/9) | Se arma a partir de las OT del equipo. Un equipo dado de baja se sigue consultando (`GET /api/equipos/{id}`), así que su historial seguirá disponible. |
 | Órdenes de trabajo (OT) | CU-06 [#6](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/6), CU-07 [#7](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/7), CU-08 [#8](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/8) | Número correlativo, equipo, tipo de servicio, técnico (usuario `TECNICO`) opcional, estado (`PENDIENTE` → `ASIGNADA` → `EN_EJECUCION` → `FINALIZADA`) y `version` (`@Version`). Al crearse copia los ítems del checklist (`tipos_servicio.items`) y las fotos mínimas del tipo de servicio; un tipo dado de baja no se acepta (`409 TIPO_SERVICIO_INACTIVO`). |
 | Contenido de la OT | CU-11 [#11](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/11), CU-12 [#12](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/12) | Respuestas del checklist (en `JSONB`), observaciones, conformidad (`nombre` o `motivoAusencia`, nunca los dos) y eventos de estado. |
 | Fotos | CU-12 [#12](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/12), CU-08 [#8](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/8) | El archivo nunca va a la base: la tabla guardará la OT, el momento (`ANTES` o `DESPUES`), la clave del archivo en el almacenamiento y la fecha. El id lo genera el celular. Ver el [ADR 0007](adr/0007-fotos-subidas-al-backend.md). |
-| `..._CON_OT_ABIERTAS` al dar de baja | CU-06 [#6](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/6) (propuesta) | Hoy dar de baja un cliente, una sede o un técnico no mira las OT, porque no existen. |
+| `..._CON_OT_ABIERTAS` al dar de baja | CU-06 [#6](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/6) (propuesta) | Hoy dar de baja un cliente, una sede, un equipo o un técnico no mira las OT, porque no existen. |

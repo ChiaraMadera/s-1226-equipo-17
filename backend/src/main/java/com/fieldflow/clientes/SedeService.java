@@ -64,7 +64,8 @@ public class SedeService {
 
     /**
      * Baja lógica; si ya estaba de baja no cambia nada. Falta 409 SEDE_CON_OT_ABIERTAS (propuesta), que espera a
-     * que existan equipos y OT (CU-04, CU-06).
+     * que existan las OT (CU-06). Los equipos de la sede no la impiden: el issue #4 solo pide la sede activa al crear
+     * un equipo (409 SEDE_INACTIVA).
      */
     @Transactional
     public void darDeBaja(UUID id) {
@@ -76,7 +77,11 @@ public class SedeService {
                 () -> new NegocioException(HttpStatus.NOT_FOUND, "CLIENTE_NO_ENCONTRADO", "El cliente no existe."));
     }
 
-    private Sede buscarSede(UUID id) {
+    /**
+     * La sede, o 404 SEDE_NO_ENCONTRADA. Pública para CU-04: {@code EquipoService} la usa al listar y crear los equipos
+     * de una sede.
+     */
+    public Sede buscarSede(UUID id) {
         return sedes.findById(id).orElseThrow(
                 () -> new NegocioException(HttpStatus.NOT_FOUND, "SEDE_NO_ENCONTRADA", "La sede no existe."));
     }

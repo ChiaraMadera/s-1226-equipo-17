@@ -41,9 +41,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Criterios de aceptación de CU-13 (issue #13) y reglas de edición de la lista de datos. Quedan fuera los que
- * dependen de equipos (CU-04: CATEGORIA_CON_EQUIPOS, valores guardados en equipos, "no se ofrece al crear equipos")
- * y de OT (CU-14: checklist y fotos mínimas). Las categorías de ejemplo se prueban en
+ * Criterios de aceptación de CU-13 (issue #13) y reglas de edición de la lista de datos. Los que dependen de
+ * equipos (CATEGORIA_CON_EQUIPOS, cantidadEquipos con equipos, valores guardados en equipos) se prueban con los
+ * equipos de CU-04 en {@code com.fieldflow.equipos.EquipoIntegrationTest} y
+ * {@code EquipoCategoriaBloqueoIntegrationTest}; "no se ofrece al crear equipos" es de la pantalla. Quedan fuera los
+ * de OT (CU-14: checklist y fotos mínimas). Las categorías de ejemplo se prueban en
  * {@link CategoriasDeEjemploIntegrationTest}. Acá cada test empieza sin otras categorías y con las de ejemplo
  * apartadas (de baja, sin borrarlas); al terminar se restauran ({@link CategoriasDeEjemplo}).
  */
@@ -651,7 +653,7 @@ class CategoriaIntegrationTest {
 
     // --- Listar ---
 
-    /** S4: cantidadEquipos es 0 hasta que existan los equipos (CU-04). */
+    /** S4: sin equipos, cantidadEquipos es 0 (con equipos: EquipoIntegrationTest, CU-04 S3). */
     @Test
     void listarOrdenaPorNombreConLaFormaPaginadaYCantidadEquiposCero() throws Exception {
         crear(categoria("Refrigeración", texto("Ubicación")));

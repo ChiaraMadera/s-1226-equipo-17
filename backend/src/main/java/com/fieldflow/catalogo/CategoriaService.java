@@ -114,11 +114,12 @@ public class CategoriaService {
     }
 
     /**
-     * Equipos activos de la categoría. CU-04: todavía no existen los equipos, así que siempre es 0. Es el único
-     * lugar a reemplazar por la consulta real (lo usan el listado y la baja).
+     * Equipos activos de la categoría (CU-04). Es el único cálculo: lo usan el listado ({@code cantidadEquipos}) y la
+     * baja (409 CATEGORIA_CON_EQUIPOS). En la baja se llama con la categoría ya bloqueada: un alta de equipo en curso
+     * (que también la bloquea, {@code EquipoService#crear}) termina antes y este conteo la ve.
      */
     long equiposActivos(UUID categoriaId) {
-        return 0;
+        return categorias.contarEquiposActivos(categoriaId);
     }
 
     /** El nombre es único entre las categorías activas: solo cuenta si {@code categoria} está activa. */
@@ -140,10 +141,11 @@ public class CategoriaService {
      * contención sostenida se vea en los logs.
      * <p>
      * CU-14 S3: {@link TipoServicioService} también la usa al crear y al clonar un tipo de servicio, para que el alta
-     * y la baja de la categoría se esperen una a otra y el {@code activo} que se verifica sea el confirmado. Tiene que
-     * llamarse dentro de una transacción: el bloqueo dura hasta que termina.
+     * y la baja de la categoría se esperen una a otra y el {@code activo} que se verifica sea el confirmado. CU-04 S3:
+     * {@code EquipoService} la usa al crear un equipo, por el mismo motivo (por eso es pública). Tiene que llamarse
+     * dentro de una transacción: el bloqueo dura hasta que termina.
      */
-    Categoria buscarParaModificar(UUID id) {
+    public Categoria buscarParaModificar(UUID id) {
         try {
             return categorias.buscarParaModificar(id).orElseThrow(CategoriaService::categoriaNoEncontrada);
         } catch (CannotAcquireLockException ex) {
