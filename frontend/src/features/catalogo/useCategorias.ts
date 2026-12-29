@@ -27,8 +27,11 @@ export function useCategoriasActivas() {
   return useCategorias(FILTRO_ACTIVAS)
 }
 
+export const claveCategoria = (id: string) => [CLAVE, 'detalle', id]
+
+// Sin id (por ejemplo, mientras no se eligió la categoría de un equipo, CU-04) no se pide nada.
 export function useCategoria(id: string) {
-  return useQuery({ queryKey: [CLAVE, 'detalle', id], queryFn: () => obtenerCategoria(id) })
+  return useQuery({ queryKey: claveCategoria(id), queryFn: () => obtenerCategoria(id), enabled: id !== '' })
 }
 
 // Crea si no hay id; si hay id, edita. Al terminar se vuelven a pedir la lista y el detalle.

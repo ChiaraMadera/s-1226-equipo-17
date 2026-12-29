@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToString } from 'react-dom/server'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { confirmacionBajaSede, MENSAJE_SEDE_GUARDADA } from './textosSede'
 import { SedesCliente } from './SedesCliente'
@@ -29,7 +30,9 @@ const renderizar = (cargar: boolean) => {
   if (cargar) queryClient.setQueryData(claveSedes('c-1', { pagina: 0, tamano: 20 }), PAGINA)
   return renderToString(
     <QueryClientProvider client={queryClient}>
-      <SedesCliente clienteId="c-1" />
+      <MemoryRouter>
+        <SedesCliente clienteId="c-1" />
+      </MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -46,6 +49,13 @@ describe('SedesCliente (CU-03)', () => {
     expect(html).toContain('+54 11 4444-1111')
     expect(html).toContain('aria-label="Editar la sede Planta Quilmes"')
     expect(html).toContain('aria-label="Dar de baja la sede Planta Quilmes"')
+  })
+
+  // CU-04: los equipos se ven dentro del detalle de la sede.
+  it('cada sede tiene un acceso a su detalle con sus equipos', () => {
+    const enlace = /<a [^>]*>Equipos<\/a>/.exec(renderizar(true))?.[0]
+    expect(enlace).toContain('href="/admin/sedes/s-1"')
+    expect(enlace).toContain('aria-label="Ver los equipos de la sede Planta Quilmes"')
   })
 
   it('mientras carga muestra el aviso de carga', () => {
