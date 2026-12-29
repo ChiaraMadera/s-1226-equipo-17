@@ -158,6 +158,15 @@ public class TipoServicioService {
     }
 
     /**
+     * El tipo de servicio (activo o no), o 404 TIPO_SERVICIO_NO_ENCONTRADO. Pública para CU-06: {@code OrdenService}
+     * copia sus ítems y fotos mínimas al crear una OT.
+     */
+    @Transactional(readOnly = true)
+    public TipoServicio buscarTipoServicio(UUID id) {
+        return buscarTipo(id);
+    }
+
+    /**
      * Carga el tipo bloqueado para {@link #editar} y {@link #darDeBaja}. Si otra transacción retiene el bloqueo más de
      * 5 s, responde 409 TIPO_SERVICIO_OCUPADO en lugar de 500, como CATEGORIA_OCUPADA en CU-13. El código y el mensaje
      * no están en el issue #14.

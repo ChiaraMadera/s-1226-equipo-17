@@ -1,13 +1,13 @@
 # Modelo de datos de FieldFlow
 
-Este documento describe las tablas que existen **hoy** en PostgreSQL, tal como las crean las migraciones de Flyway de `backend/src/main/resources/db/migration/` (V1 a V8). Lo que todavía no tiene migración está en [Pendiente](#pendiente). La arquitectura general está en [arquitectura.md](arquitectura.md).
+Este documento describe las tablas que existen **hoy** en PostgreSQL, tal como las crean las migraciones de Flyway de `backend/src/main/resources/db/migration/` (V1 a V9). Lo que todavía no tiene migración está en [Pendiente](#pendiente). La arquitectura general está en [arquitectura.md](arquitectura.md).
 
 ## Reglas generales
 
-- **El esquema cambia solo con Flyway.** Hibernate corre con `ddl-auto: validate`: verifica que las entidades coincidan con las tablas, pero no las crea ni las modifica. Una migración ya mergeada no se edita: se agrega una nueva (`V9__...`). Flyway registra lo aplicado en su propia tabla, `flyway_schema_history`.
+- **El esquema cambia solo con Flyway.** Hibernate corre con `ddl-auto: validate`: verifica que las entidades coincidan con las tablas, pero no las crea ni las modifica. Una migración ya mergeada no se edita: se agrega una nueva (`V10__...`). Flyway registra lo aplicado en su propia tabla, `flyway_schema_history`.
 - **Identificadores:** todas las tablas usan `id UUID` como clave primaria. Los genera la aplicación (`UUID.randomUUID()`), no la base.
-- **Bajas lógicas:** todas las tablas tienen `activo BOOLEAN NOT NULL DEFAULT TRUE`. Dar de baja pone `activo = false`; nunca se borra una fila.
-- **Fechas:** `creado_en TIMESTAMPTZ NOT NULL DEFAULT now()` en todas las tablas, y la conexión JDBC trabaja en UTC.
+- **Bajas lógicas:** las tablas de datos maestros tienen `activo BOOLEAN NOT NULL DEFAULT TRUE`. Dar de baja pone `activo = false`; nunca se borra una fila. Las OT y sus ítems y eventos (V9) no se dan de baja, así que no tienen `activo`.
+- **Fechas:** `creado_en TIMESTAMPTZ NOT NULL DEFAULT now()` en las tablas de datos maestros (las OT usan `creada_en`, que también devuelve la API), y la conexión JDBC trabaja en UTC.
 - **Nombres:** tablas en plural y columnas en singular, en snake_case.
 
 ## Diagrama entidad-relación
@@ -91,14 +91,64 @@ erDiagram
         timestamptz creado_en
     }
 
+    ordenes_trabajo {
+        uuid id PK
+        bigint numero UK "correlativo, secuencia ordenes_trabajo_numero_seq"
+        uuid equipo_id FK "NOT NULL"
+        uuid tipo_servicio_id FK "NOT NULL"
+        uuid tecnico_id FK "opcional, usuario TECNICO"
+        varchar estado "PENDIENTE, ASIGNADA, EN_EJECUCION o FINALIZADA"
+        date fecha_programada
+        varchar instrucciones "2000, opcional"
+        integer fotos_antes_minimas "copia del tipo de servicio"
+        integer fotos_despues_minimas "copia del tipo de servicio"
+        uuid creada_por FK "NOT NULL, usuario"
+        timestamptz creada_en
+        timestamptz iniciada_en "opcional"
+        timestamptz finalizada_en "opcional"
+        bigint version "bloqueo optimista"
+    }
+
+    items_orden {
+        uuid id PK
+        uuid orden_id FK "NOT NULL"
+        integer posicion "desde 1, única por OT"
+        varchar texto "200"
+        varchar tipo_respuesta "SI_NO, OPCION, NUMERO o TEXTO"
+        jsonb opciones "solo en OPCION"
+        varchar unidad "20, solo en NUMERO"
+        boolean obligatorio
+        boolean valor_si_no "respuesta"
+        varchar valor_opcion "60, respuesta"
+        numeric valor_numero "respuesta"
+        varchar valor_texto "200, respuesta"
+        timestamptz respondido_en "hora del celular"
+    }
+
+    eventos_orden {
+        uuid id PK
+        uuid orden_id FK "NOT NULL"
+        varchar estado_anterior "NULL en el primero"
+        varchar estado_nuevo "NOT NULL"
+        uuid usuario_id FK "NOT NULL"
+        timestamptz ocurrido_en
+    }
+
     clientes ||--o{ sedes : "tiene"
     sedes ||--o{ equipos : "tiene"
     categorias ||--o{ equipos : "clasifica"
     categorias ||--o{ atributos_categoria : "define"
     categorias ||--o{ tipos_servicio : "ofrece"
+    equipos ||--o{ ordenes_trabajo : "recibe"
+    tipos_servicio ||--o{ ordenes_trabajo : "plantilla de"
+    usuarios |o--o{ ordenes_trabajo : "técnico asignado"
+    usuarios ||--o{ ordenes_trabajo : "creada por"
+    ordenes_trabajo ||--|{ items_orden : "checklist"
+    ordenes_trabajo ||--|{ eventos_orden : "línea de estados"
+    usuarios ||--o{ eventos_orden : "registra"
 ```
 
-`usuarios` no tiene relaciones todavía: las tendrá cuando existan las OT (técnico asignado).
+`usuarios` se relaciona con las OT como técnico asignado (`tecnico_id`), como quien la creó (`creada_por`) y como autor de cada evento de estado (`usuario_id`).
 
 ## Tablas
 
@@ -157,7 +207,7 @@ Tipos de servicio de cada categoría, con la plantilla del checklist y las fotos
 - `fotos_antes_minimas` y `fotos_despues_minimas` tienen un `CHECK` de 1 a 5.
 - `items` es `JSONB` con la lista completa del checklist en su orden: `[{ "texto", "tipoRespuesta", "opciones", "unidad", "obligatorio" }]`. `tipoRespuesta` es `SI_NO`, `OPCION`, `NUMERO` o `TEXTO`; `opciones` solo en `OPCION` y `unidad` solo en `NUMERO` (si no, `null`). La posición (desde 1) es el lugar en la lista. Editar reemplaza la lista entera. Las reglas de cada ítem las valida la API; la base solo exige que sea una lista (`CHECK (jsonb_typeof(items) = 'array')`). Ver el [ADR 0008](adr/0008-checklist-de-tipos-de-servicio-en-jsonb.md).
 - `version` es la columna de `@Version`. Editar y dar de baja cargan la fila con bloqueo de escritura (`SELECT ... FOR UPDATE`, espera máxima 5 s), como en categorías.
-- Las OT copiarán `items` y las fotos mínimas al crearse (CU-06, pendiente), así que cambiar o dar de baja un tipo no afecta a las OT ya creadas.
+- Las OT copian `items` (a `items_orden`) y las fotos mínimas al crearse (CU-06), así que cambiar o dar de baja un tipo no afecta a las OT ya creadas.
 
 Issue: [CU-14 #14](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/14).
 
@@ -172,6 +222,31 @@ Equipos de cada sede, con los valores de los datos de su categoría. Entidad `co
 - Dar de baja un equipo no mira las OT todavía: `409 EQUIPO_CON_OT_ABIERTAS` (propuesta) espera a CU-06.
 
 Issue: [CU-04 #4](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/4).
+
+### `ordenes_trabajo` (V9, CU-06)
+
+Órdenes de trabajo (OT). Entidad `com.fieldflow.ordenes.OrdenTrabajo`. Se crean con `POST /api/ordenes` (solo `ADMIN`); no se dan de baja.
+
+- **`numero`:** correlativo, sale de la secuencia `ordenes_trabajo_numero_seq` (`OrdenTrabajoRepository.siguienteNumero`, `nextval`), nunca de `max()+1`: dos creaciones simultáneas reciben números distintos. El **índice único `ordenes_trabajo_numero_unico`** lo respalda. Si una creación falla después de pedir el número, ese número queda sin usar (puede haber saltos).
+- `equipo_id` → `equipos (id)`, `tipo_servicio_id` → `tipos_servicio (id)`, `tecnico_id` → `usuarios (id)` (opcional) y `creada_por` → `usuarios (id)`. **Índices** `ordenes_trabajo_equipo_id`, `ordenes_trabajo_tecnico_id` y `ordenes_trabajo_estado` (no únicos), para el historial del equipo (CU-09), Mis OT (CU-10) y el listado (CU-08).
+- `estado` tiene un `CHECK` con `PENDIENTE`, `ASIGNADA`, `EN_EJECUCION` y `FINALIZADA`. Al crearla queda `ASIGNADA` si trae técnico o `PENDIENTE` si no.
+- `fotos_antes_minimas` y `fotos_despues_minimas` son **copia** de las del tipo de servicio al crear la OT: si el tipo cambia después, la OT no.
+- `creada_en` y `creada_por` registran quién la creó y cuándo; `iniciada_en` y `finalizada_en` quedan vacías hasta CU-11/CU-12.
+- `version` es la columna de `@Version`, expuesta como `version` en la API (`0` al crearla).
+- Al crear se verifica: equipo, tipo de servicio y técnico existentes (`404 EQUIPO_NO_ENCONTRADO`, `TIPO_SERVICIO_NO_ENCONTRADO`, `TECNICO_NO_ENCONTRADO`), el equipo con su sede y su cliente activos (`409 EQUIPO_INACTIVO`), el tipo activo (`409 TIPO_SERVICIO_INACTIVO`), de la categoría del equipo (`409 TIPO_SERVICIO_NO_APLICA`) y con ítems (`409 TIPO_SERVICIO_SIN_CHECKLIST`), y el técnico activo (`409 TECNICO_INACTIVO`). La fecha programada no puede ser anterior a hoy; "hoy" se calcula en la zona `America/Argentina/Buenos_Aires` (`FechaProgramadaValida.ZONA`), porque el issue no la define (pendiente de confirmar).
+
+### `items_orden` (V9, CU-06)
+
+El checklist de cada OT. Entidad `com.fieldflow.ordenes.ItemOrden`.
+
+- Al crear la OT se copia cada ítem de `tipos_servicio.items` (texto, tipo de respuesta, opciones, unidad, obligatorio) con su `posicion` desde 1, **sin respuestas**. Restricción única `items_orden_posicion_unica` sobre `(orden_id, posicion)`.
+- La respuesta va en la columna de su tipo: `valor_si_no` (`SI_NO`), `valor_opcion` (`OPCION`), `valor_numero` (`NUMERO`) o `valor_texto` (`TEXTO`, hasta 200 caracteres), con `respondido_en` (hora del celular). Las escriben CU-11 y CU-12.
+
+### `eventos_orden` (V9, CU-06)
+
+La línea de estados de cada OT. Entidad `com.fieldflow.ordenes.EventoOrden`. Al crear la OT se registra el primer evento con `estado_anterior` vacío (`NULL`), `estado_nuevo` igual al estado inicial, el usuario que la creó y `ocurrido_en` igual a `creada_en`. **Índice `eventos_orden_orden_id`** (no único).
+
+Issue: [CU-06 #6](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/6).
 
 ### Datos iniciales (V5 y V7)
 
@@ -210,7 +285,7 @@ Estas partes del modelo no tienen migración todavía. Se describen según CLAUD
 | Qué | CU e issue | Qué se sabe hoy |
 | --- | --- | --- |
 | Historial del equipo | CU-09 [#9](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/9) | Se arma a partir de las OT del equipo. Un equipo dado de baja se sigue consultando (`GET /api/equipos/{id}`), así que su historial seguirá disponible. |
-| Órdenes de trabajo (OT) | CU-06 [#6](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/6), CU-07 [#7](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/7), CU-08 [#8](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/8) | Número correlativo, equipo, tipo de servicio, técnico (usuario `TECNICO`) opcional, estado (`PENDIENTE` → `ASIGNADA` → `EN_EJECUCION` → `FINALIZADA`) y `version` (`@Version`). Al crearse copia los ítems del checklist (`tipos_servicio.items`) y las fotos mínimas del tipo de servicio; un tipo dado de baja no se acepta (`409 TIPO_SERVICIO_INACTIVO`). |
-| Contenido de la OT | CU-11 [#11](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/11), CU-12 [#12](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/12) | Respuestas del checklist (en `JSONB`), observaciones, conformidad (`nombre` o `motivoAusencia`, nunca los dos) y eventos de estado. |
+| Asignar y consultar OT | CU-07 [#7](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/7), CU-08 [#8](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/8) | Las tablas ya existen (V9); faltan los endpoints. |
+| Contenido de la OT | CU-11 [#11](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/11), CU-12 [#12](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/12) | Las respuestas del checklist ya tienen columnas en `items_orden` y los eventos de estado su tabla; faltan observaciones, conformidad (`nombre` o `motivoAusencia`, nunca los dos) y notas de voz. |
 | Fotos | CU-12 [#12](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/12), CU-08 [#8](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/8) | El archivo nunca va a la base: la tabla guardará la OT, el momento (`ANTES` o `DESPUES`), la clave del archivo en el almacenamiento y la fecha. El id lo genera el celular. Ver el [ADR 0007](adr/0007-fotos-subidas-al-backend.md). |
-| `..._CON_OT_ABIERTAS` al dar de baja | CU-06 [#6](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/6) (propuesta) | Hoy dar de baja un cliente, una sede, un equipo o un técnico no mira las OT, porque no existen. |
+| `..._CON_OT_ABIERTAS` al dar de baja | CU-02 a CU-05 (propuesta) | Las OT ya existen (V9), pero dar de baja un cliente, una sede, un equipo o un técnico todavía no las mira: la regla es propuesta en sus issues y queda para otra tarea. |

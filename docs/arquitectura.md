@@ -79,7 +79,7 @@ flowchart TB
     catalogo["catalogo<br/>categorías y sus datos,<br/>tipos de servicio y checklist<br/>(CU-13, CU-14)"]
 
     equipos["equipos<br/>equipos de cada sede con los datos<br/>de su categoría (CU-04; historial CU-09 pendiente)"]
-    ordenes["ordenes<br/>(pendiente, CU-06 a CU-08, CU-11)"]
+    ordenes["ordenes<br/>crear OT (CU-06);<br/>CU-07, CU-08, CU-11 pendientes"]
     evidencia["evidencia<br/>(pendiente, fotos)"]
     sync["sync<br/>(pendiente, CU-10, CU-12)"]
 
@@ -90,9 +90,14 @@ flowchart TB
     equipos -- "SedeService.buscarSede" --> clientes
     equipos -- "CategoriaService.buscarParaModificar" --> catalogo
     catalogo -. "cuenta equipos activos (consulta JPQL)" .-> equipos
+    ordenes --> comun
+    ordenes -- "EquipoService.consultar" --> equipos
+    ordenes -- "SedeService.buscarSede, ClienteService.consultar" --> clientes
+    ordenes -- "TipoServicioService.buscarTipoServicio" --> catalogo
+    ordenes -- "TecnicoService.consultar" --> auth
 
     classDef pendiente stroke-dasharray: 5 5,color:#666
-    class ordenes,evidencia,sync pendiente
+    class evidencia,sync pendiente
 ```
 
 | Paquete | Qué hay hoy | Rutas |
@@ -101,10 +106,11 @@ flowchart TB
 | `com.fieldflow.clientes` | `ClienteController`, `SedeController`, sus services, entidades `Cliente` y `Sede` | `GET`, `POST /api/clientes`; `GET`, `PUT`, `DELETE /api/clientes/{id}`; `GET`, `POST /api/clientes/{clienteId}/sedes`; `GET`, `PUT`, `DELETE /api/sedes/{id}` |
 | `com.fieldflow.catalogo` | `CategoriaController`, `CategoriaService`, entidades `Categoria` y `AtributoCategoria`, enum `TipoDato`; `TipoServicioController`, `TipoServicioService`, entidad `TipoServicio` con sus ítems `ItemChecklist` en JSONB, enum `TipoRespuesta` | `GET`, `POST /api/categorias`; `GET`, `PUT`, `DELETE /api/categorias/{id}`; `GET`, `POST /api/tipos-servicio`; `GET`, `PUT`, `DELETE /api/tipos-servicio/{id}`; `POST /api/tipos-servicio/{id}/clonaciones` |
 | `com.fieldflow.equipos` | `EquipoController`, `EquipoService`, entidad `Equipo` con los valores de los datos de su categoría en JSONB, `DatosDeEquipo` (reglas de esos valores) | `GET`, `POST /api/sedes/{sedeId}/equipos`; `GET`, `PUT`, `DELETE /api/equipos/{id}` |
+| `com.fieldflow.ordenes` | `OrdenController`, `OrdenService`, entidad `OrdenTrabajo` con sus `ItemOrden` (checklist copiado) y `EventoOrden` (línea de estados), enum `EstadoOrden` | `POST /api/ordenes` (CU-06) |
 | `com.fieldflow.comun` | errores, seguridad, paginación y configuración compartidas | — |
-| `com.fieldflow.ordenes`, `evidencia`, `sync` | solo `package-info.java` | ninguna todavía |
+| `com.fieldflow.evidencia`, `sync` | solo `package-info.java` | ninguna todavía |
 
-Dependencias entre módulos (por service público, no por repositorio ajeno): `equipos` usa `SedeService.buscarSede` (404 `SEDE_NO_ENCONTRADA`) y `CategoriaService.buscarParaModificar` (categoría bloqueada). En sentido inverso, `CategoriaRepository` cuenta los equipos activos con consultas JPQL sobre la entidad `Equipo`, con el mismo criterio: `contarEquiposActivosPorCategoria` da `cantidadEquipos` de toda una página del listado en una sola consulta agrupada, y `contarEquiposActivos` decide el `409 CATEGORIA_CON_EQUIPOS` de la baja (`CategoriaService.equiposActivos`).
+Dependencias entre módulos (por service público, no por repositorio ajeno): `equipos` usa `SedeService.buscarSede` (404 `SEDE_NO_ENCONTRADA`) y `CategoriaService.buscarParaModificar` (categoría bloqueada). `ordenes` usa `EquipoService.consultar` (404 `EQUIPO_NO_ENCONTRADO` y los datos del equipo para la respuesta), `SedeService.buscarSede`, `ClienteService.consultar`, `TipoServicioService.buscarTipoServicio` (404 `TIPO_SERVICIO_NO_ENCONTRADO`) y `TecnicoService.consultar` (404 `TECNICO_NO_ENCONTRADO`); la entidad `OrdenTrabajo` referencia `Equipo`, `TipoServicio` y `Usuario` con `@ManyToOne`, como `Equipo` referencia `Categoria`. En sentido inverso, `CategoriaRepository` cuenta los equipos activos con consultas JPQL sobre la entidad `Equipo`, con el mismo criterio: `contarEquiposActivosPorCategoria` da `cantidadEquipos` de toda una página del listado en una sola consulta agrupada, y `contarEquiposActivos` decide el `409 CATEGORIA_CON_EQUIPOS` de la baja (`CategoriaService.equiposActivos`).
 
 Fuera de `/api` hay rutas públicas de infraestructura: `/actuator/health/**`, `/v3/api-docs/**` y `/swagger-ui/**` (más `/swagger-ui.html`).
 
@@ -115,6 +121,7 @@ Reglas de diseño que ya se cumplen en el código:
 - **Bajas lógicas:** `DELETE` marca `activo = false` (`darDeBaja()` en la entidad) y responde `204`, aunque ya estuviera dado de baja.
 - **Concurrencia en categorías:** editar o dar de baja una categoría la carga con bloqueo de escritura (`CategoriaRepository.buscarParaModificar`, `SELECT ... FOR UPDATE` con espera máxima de 5 segundos). La columna `version` (`@Version`) queda como respaldo. Los tipos de servicio siguen el mismo criterio (`TipoServicioRepository.buscarParaModificar`, `409 TIPO_SERVICIO_OCUPADO`), y crear o clonar un tipo bloquea también su categoría con `CategoriaService.buscarParaModificar` para no chocar con una baja simultánea (`409 CATEGORIA_INACTIVA` o, si vence la espera, `409 CATEGORIA_OCUPADA`; ver el [ADR 0008](adr/0008-checklist-de-tipos-de-servicio-en-jsonb.md)).
 - **Concurrencia entre equipos y su categoría (CU-04 S3):** crear un equipo carga la categoría con el mismo bloqueo (`CategoriaService.buscarParaModificar`) y verifica `activo` con el bloqueo tomado; la baja de la categoría cuenta los equipos activos también con el bloqueo tomado. Así un alta y una baja simultáneas se ordenan: si la baja confirma primero, el alta responde `409 CATEGORIA_INACTIVA`; si el alta va primero, la baja espera, cuenta el equipo nuevo y responde `409 CATEGORIA_CON_EQUIPOS`. Nunca queda un equipo activo en una categoría dada de baja. Editar un equipo **no** bloquea la categoría: no cambia el estado del equipo ni su categoría, y una edición simultánea de los datos de la categoría (quitar un dato, agregar uno obligatorio, cambiar opciones) deja el mismo resultado que si una hubiera ido antes que la otra, porque esos cambios ya conservan los valores guardados y no invalidan los equipos existentes. **Editar nunca escribe `activo`:** `Equipo` lleva `@DynamicUpdate`, así que el UPDATE de una edición solo toca las columnas que cambiaron. Un `PUT` simultáneo con la baja del equipo (o con la de su categoría, que exige darlo de baja antes) espera el bloqueo de la fila, no deshace la baja y responde `200` con el estado confirmado (`activo: false`, se relee con `refresh`); la baja escribe solo `activo` y no pisa la edición. Así el invariante "ningún equipo activo en una categoría dada de baja" vale también con ediciones simultáneas. El código único lo garantiza el índice `equipos_codigo_unico` también con altas simultáneas (`409 CODIGO_DUPLICADO`). Ver el [ADR 0009](adr/0009-valores-de-equipos-en-jsonb-y-bloqueo-de-la-categoria.md).
+- **Crear una OT (CU-06):** `OrdenService.crear` verifica los 404 y los 409 del issue antes de crear nada; la entidad `OrdenTrabajo` fija el estado (`ASIGNADA` con técnico, `PENDIENTE` sin él), copia los ítems y las fotos mínimas del tipo de servicio y registra el primer evento. El número sale de una secuencia de la base, así que no se repite con creaciones simultáneas. Quien la crea es el usuario del token (`sub`). La fecha programada se recibe como texto para responder sus tres mensajes de campo (`FechaProgramadaValida`), y "hoy" se calcula en `America/Argentina/Buenos_Aires` (el issue no define la zona; pendiente de confirmar).
 - **Configuración propia** con el prefijo `fieldflow` (`FieldflowProperties`): CORS, encabezado secreto de Cloudflare, JWT y administrador inicial.
 
 ## Frontend: organizado por funcionalidad
@@ -249,11 +256,12 @@ Nada de esta sección existe todavía en el código. Se describe según los issu
 | Historial del equipo | CU-09 [#9](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/9) | paquete `equipos` |
 | Pantalla de categorías | CU-13 [#13](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/13) (el backend ya está) | `features/catalogo/` |
 | Pantalla de tipos de servicio y checklists | CU-14 [#14](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/14) (el backend ya está) | `features/catalogo/` |
-| Crear, asignar y consultar OT | CU-06 [#6](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/6), CU-07 [#7](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/7), CU-08 [#8](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/8) | paquete `ordenes`, `features/ordenes/` |
+| Pantalla de crear OT | CU-06 [#6](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/6) (el backend ya está) | `features/ordenes/` |
+| Asignar y consultar OT | CU-07 [#7](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/7), CU-08 [#8](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/8) | paquete `ordenes`, `features/ordenes/` |
 | Mis OT y descarga al celular | CU-10 [#10](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/10) | paquetes `ordenes` y `sync`, `features/mis-ot/`, `sync/`, `db/` |
 | Ejecutar una OT sin conexión | CU-11 [#11](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/11) | `features/ejecucion/`, `db/`, `sync/` |
 | Sincronizar y subir fotos | CU-12 [#12](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/12) | paquetes `sync` y `evidencia`, `sync/` |
-| `409 ..._CON_OT_ABIERTAS` al dar de baja clientes, sedes, equipos y técnicos | depende de CU-06 | `ClienteService`, `SedeService`, `EquipoService` y `TecnicoService` todavía no miran las OT |
+| `409 ..._CON_OT_ABIERTAS` al dar de baja clientes, sedes, equipos y técnicos | propuesta en CU-02 a CU-05 (las OT ya existen desde CU-06) | `ClienteService`, `SedeService`, `EquipoService` y `TecnicoService` todavía no miran las OT |
 
 ### Flujo sin conexión (pendiente, CU-10 a CU-12)
 
