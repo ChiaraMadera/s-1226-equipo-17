@@ -233,7 +233,7 @@ Issue: [CU-04 #4](https://github.com/No-Country-simulation/s-1226-equipo-17/issu
 - `fotos_antes_minimas` y `fotos_despues_minimas` son **copia** de las del tipo de servicio al crear la OT: si el tipo cambia después, la OT no.
 - `creada_en` y `creada_por` registran quién la creó y cuándo; `iniciada_en` y `finalizada_en` quedan vacías hasta CU-11/CU-12.
 - `version` es la columna de `@Version`, expuesta como `version` en la API (`0` al crearla).
-- Al crear se verifica: equipo, tipo de servicio y técnico existentes (`404 EQUIPO_NO_ENCONTRADO`, `TIPO_SERVICIO_NO_ENCONTRADO`, `TECNICO_NO_ENCONTRADO`), el equipo con su sede y su cliente activos (`409 EQUIPO_INACTIVO`), el tipo activo (`409 TIPO_SERVICIO_INACTIVO`), de la categoría del equipo (`409 TIPO_SERVICIO_NO_APLICA`) y con ítems (`409 TIPO_SERVICIO_SIN_CHECKLIST`), y el técnico activo (`409 TECNICO_INACTIVO`). La fecha programada no puede ser anterior a hoy; "hoy" se calcula en la zona `America/Argentina/Buenos_Aires` (`FechaProgramadaValida.ZONA`), porque el issue no la define (pendiente de confirmar).
+- Al crear se verifica: equipo, tipo de servicio y técnico existentes (`404 EQUIPO_NO_ENCONTRADO`, `TIPO_SERVICIO_NO_ENCONTRADO`, `TECNICO_NO_ENCONTRADO`), el equipo con su sede y su cliente activos (`409 EQUIPO_INACTIVO`), el tipo activo (`409 TIPO_SERVICIO_INACTIVO`), de la categoría del equipo (`409 TIPO_SERVICIO_NO_APLICA`) y con ítems (`409 TIPO_SERVICIO_SIN_CHECKLIST`), y el técnico activo (`409 TECNICO_INACTIVO`). La fecha programada no puede ser anterior a hoy; "hoy" se calcula con el reloj de la aplicación (`RelojConfig`), en la zona `America/Argentina/Buenos_Aires`: el issue no la define y el equipo decidió esa.
 
 ### `items_orden` (V9, CU-06)
 

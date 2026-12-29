@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -31,8 +32,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -61,8 +65,11 @@ import tools.jackson.databind.ObjectMapper;
  * <p>
  * Usa las categorías y los tipos de servicio de ejemplo (V5 y V7) sin cambiarlos; los tipos propios se borran al
  * terminar.
+ * <p>
+ * "Hoy" sale de un reloj fijo ({@link RelojDePrueba}, {@link #INICIO}) que reemplaza al {@link Clock} de la aplicación,
+ * así los tests no dependen de la hora en que corren (R3-001).
  */
-@Import(TestcontainersConfiguration.class)
+@Import({ TestcontainersConfiguration.class, OrdenIntegrationTest.RelojFijo.class })
 @SpringBootTest
 @AutoConfigureMockMvc
 class OrdenIntegrationTest {
@@ -72,6 +79,50 @@ class OrdenIntegrationTest {
 
     /** Zona en la que se decide "hoy" (la misma que usa el servidor). */
     private static final ZoneId ZONA = ZoneId.of("America/Argentina/Buenos_Aires");
+
+    /** Instante del reloj fijo al empezar cada test: 12:30 del 2026-03-14 en Buenos Aires. */
+    private static final Instant INICIO = Instant.parse("2026-03-14T15:30:00Z");
+
+    /** Reloj que se puede mover a mano, en la zona de la aplicación. */
+    static final class RelojDePrueba extends Clock {
+
+        private final ZoneId zona;
+        private volatile Instant ahora;
+
+        RelojDePrueba(ZoneId zona, Instant ahora) {
+            this.zona = zona;
+            this.ahora = ahora;
+        }
+
+        void fijar(Instant instante) {
+            this.ahora = instante;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return zona;
+        }
+
+        @Override
+        public Clock withZone(ZoneId otraZona) {
+            return new RelojDePrueba(otraZona, ahora);
+        }
+
+        @Override
+        public Instant instant() {
+            return ahora;
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class RelojFijo {
+
+        @Bean
+        @Primary
+        RelojDePrueba relojDePrueba() {
+            return new RelojDePrueba(ZONA, INICIO);
+        }
+    }
 
     private static final String MAQUINARIA = "0c13a000-0000-4000-8000-000000000001";
     private static final String CLIMATIZACION = "0c13a000-0000-4000-8000-000000000002";
@@ -119,6 +170,8 @@ class OrdenIntegrationTest {
     PasswordEncoder passwordEncoder;
     @Autowired
     JdbcTemplate jdbc;
+    @Autowired
+    RelojDePrueba reloj;
 
     private final ObjectMapper json = new ObjectMapper();
 
@@ -132,6 +185,7 @@ class OrdenIntegrationTest {
 
     @BeforeEach
     void cargarDatos() throws Exception {
+        reloj.fijar(INICIO);
         borrarDatos();
         usuarios.deleteAll();
         admin = usuarios.save(new Usuario("Luis Gómez", "luis@empresa.com", passwordEncoder.encode(PASSWORD),
@@ -175,8 +229,9 @@ class OrdenIntegrationTest {
 
     // --- Pedidos ---
 
-    private static LocalDate hoy() {
-        return LocalDate.now(ZONA);
+    /** El día de hoy según el reloj fijo. */
+    private LocalDate hoy() {
+        return LocalDate.now(reloj);
     }
 
     private Map<String, Object> orden(String equipoId, String tipoServicioId, Object fecha, String tecnicoId) {
@@ -519,7 +574,38 @@ class OrdenIntegrationTest {
     @Test
     void fechaDeAyerDa400AnteriorAHoy() throws Exception {
         Map<String, Object> pedido = ordenValida();
-        pedido.put("fechaProgramada", hoy().minusDays(1).toString());
+        pedido.put("fechaProgramada", "2026-03-13");
+        esValidacion(pedido, "fechaProgramada", MSJ_FECHA_PASADA);
+    }
+
+    /** R3-001: el borde exacto con el reloj fijo en 2026-03-14: ese mismo día se acepta. */
+    @Test
+    void fechaDeHoyDelRelojSeAcepta() throws Exception {
+        Map<String, Object> pedido = ordenValida();
+        pedido.put("fechaProgramada", "2026-03-14");
+        crearOt(pedido).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.fechaProgramada").value("2026-03-14"));
+    }
+
+    /**
+     * R3-001: "hoy" es el día de Buenos Aires. A las 01:00 UTC del 16 todavía es 15 en Buenos Aires (22:00), así que el
+     * 15 se acepta aunque en UTC ya sea ayer.
+     */
+    @Test
+    void hoyEsElDiaDeBuenosAiresAunqueEnUtcYaSeaManana() throws Exception {
+        reloj.fijar(Instant.parse("2026-03-16T01:00:00Z"));
+        Map<String, Object> pedido = ordenValida();
+        pedido.put("fechaProgramada", "2026-03-15");
+        crearOt(pedido).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.fechaProgramada").value("2026-03-15"));
+    }
+
+    /** R3-001: a las 00:00 del 16 en Buenos Aires (03:00 UTC) el 15 ya es ayer. */
+    @Test
+    void aLaMedianocheDeBuenosAiresElDiaAnteriorYaEsAyer() throws Exception {
+        reloj.fijar(Instant.parse("2026-03-16T03:00:00Z"));
+        Map<String, Object> pedido = ordenValida();
+        pedido.put("fechaProgramada", "2026-03-15");
         esValidacion(pedido, "fechaProgramada", MSJ_FECHA_PASADA);
     }
 
