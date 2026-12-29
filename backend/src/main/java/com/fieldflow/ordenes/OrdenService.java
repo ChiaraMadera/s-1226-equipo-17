@@ -11,9 +11,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.fieldflow.auth.TecnicoService;
 import com.fieldflow.auth.Usuario;
-import com.fieldflow.auth.dto.TecnicoResponse;
 import com.fieldflow.catalogo.TipoServicio;
 import com.fieldflow.catalogo.TipoServicioService;
+import com.fieldflow.clientes.Cliente;
 import com.fieldflow.clientes.ClienteService;
 import com.fieldflow.clientes.Sede;
 import com.fieldflow.clientes.SedeService;
@@ -57,16 +57,27 @@ public class OrdenService {
      * de baja; TIPO_SERVICIO_INACTIVO; TIPO_SERVICIO_NO_APLICA si el tipo no es de la categoría del equipo;
      * TIPO_SERVICIO_SIN_CHECKLIST, S2; TECNICO_INACTIVO). Un pedido rechazado no crea nada. Un usuario que no es técnico
      * en {@code tecnicoId} es TECNICO_NO_ENCONTRADO, como en CU-05. El número sale de la secuencia de la base (S3).
+     * <p>
+     * S7 (R4-001): las cinco filas que la OT referencia se cargan con bloqueo compartido (SELECT ... FOR SHARE, espera
+     * máxima 5 s) hasta el fin de la transacción, siempre en este orden: equipo → su sede → su cliente → tipo de
+     * servicio → técnico. Cada baja toma FOR UPDATE sobre su propia fila antes de mirar las OT, así que una baja sin
+     * confirmar hace esperar a la creación (que después ve {@code activo} confirmado: 409 EQUIPO_INACTIVO,
+     * TIPO_SERVICIO_INACTIVO o TECNICO_INACTIVO) y una creación sin confirmar hace esperar a la baja (que después cuenta
+     * la OT: 409 ..._CON_OT_ABIERTAS). Dos creaciones no se esperan. Si vence la espera del tipo de servicio, 409
+     * TIPO_SERVICIO_OCUPADO; la de las otras filas, 409 EQUIPO_OCUPADO, SEDE_OCUPADA, CLIENTE_OCUPADO o TECNICO_OCUPADO
+     * (decisión L9; los mapea el {@code buscarParaUsar} de cada service).
+     * Ver docs/arquitectura.md y el ADR 0010.
      */
     @Transactional
     public OrdenResponse crear(CrearOrdenRequest pedido, UUID usuarioId) {
-        EquipoResponse equipo = equipos.consultar(pedido.equipoId());
-        TipoServicio tipo = tipos.buscarTipoServicio(pedido.tipoServicioId());
-        TecnicoResponse tecnico = pedido.tecnico() == null ? null : tecnicos.consultar(pedido.tecnico());
-        Sede sede = sedes.buscarSede(equipo.sedeId());
-        ClienteResponse cliente = clientes.consultar(sede.getClienteId());
+        Equipo equipoBloqueado = equipos.buscarParaUsar(pedido.equipoId());
+        Sede sede = sedes.buscarParaUsar(equipoBloqueado.getSedeId());
+        Cliente cliente = clientes.buscarParaUsar(sede.getClienteId());
+        TipoServicio tipo = tipos.buscarParaUsar(pedido.tipoServicioId());
+        Usuario tecnico = pedido.tecnico() == null ? null : tecnicos.buscarParaUsar(pedido.tecnico());
+        EquipoResponse equipo = equipos.consultar(equipoBloqueado.getId());
 
-        if (!equipo.activo() || !sede.isActivo() || !cliente.activo()) {
+        if (!equipo.activo() || !sede.isActivo() || !cliente.isActivo()) {
             throw conflicto("EQUIPO_INACTIVO",
                     "El equipo no está disponible: él, su sede o su cliente están dados de baja.");
         }
@@ -79,7 +90,7 @@ public class OrdenService {
         if (tipo.getItems().isEmpty()) {
             throw conflicto("TIPO_SERVICIO_SIN_CHECKLIST", "El tipo de servicio no tiene checklist.");
         }
-        if (tecnico != null && !tecnico.activo()) {
+        if (tecnico != null && !tecnico.isActivo()) {
             throw conflicto("TECNICO_INACTIVO", "El técnico no está disponible.");
         }
 
@@ -87,10 +98,9 @@ public class OrdenService {
         if (creador == null) {
             throw new IllegalStateException("No existe el usuario del token: " + usuarioId);
         }
-        OrdenTrabajo orden = new OrdenTrabajo(ordenes.siguienteNumero(), entityManager.find(Equipo.class, equipo.id()),
-                tipo, tecnico == null ? null : entityManager.find(Usuario.class, tecnico.id()), pedido.fecha(),
-                pedido.instrucciones(), creador, Instant.now().truncatedTo(ChronoUnit.MICROS));
-        return respuesta(ordenes.saveAndFlush(orden), equipo, sede, cliente);
+        OrdenTrabajo orden = new OrdenTrabajo(ordenes.siguienteNumero(), equipoBloqueado, tipo, tecnico,
+                pedido.fecha(), pedido.instrucciones(), creador, Instant.now().truncatedTo(ChronoUnit.MICROS));
+        return respuesta(ordenes.saveAndFlush(orden), equipo, sede, ClienteResponse.de(cliente));
     }
 
     private static OrdenResponse respuesta(OrdenTrabajo o, EquipoResponse equipo, Sede sede,

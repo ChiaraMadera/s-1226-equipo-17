@@ -38,8 +38,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Criterios de aceptación de CU-02 (issue #2), salvo CLIENTE_CON_OT_ABIERTAS y la consulta de OT de un cliente
- * dado de baja: esperan a que existan las OT (CU-06).
+ * Criterios de aceptación de CU-02 (issue #2), salvo la consulta de OT de un cliente dado de baja (CU-08).
+ * CLIENTE_CON_OT_ABIERTAS se prueba con OT reales en {@code ordenes.BajaConOtAbiertasIntegrationTest} (CU-06 S7).
  */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest

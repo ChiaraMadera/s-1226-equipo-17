@@ -33,7 +33,11 @@ import com.fieldflow.TestcontainersConfiguration;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** Criterios de aceptación de CU-05 (issue #5), salvo TECNICO_CON_OT_ABIERTAS y asignación (CU-06). */
+/**
+ * Criterios de aceptación de CU-05 (issue #5), salvo la asignación (CU-07). TECNICO_CON_OT_ABIERTAS se prueba con OT
+ * reales en {@code ordenes.BajaConOtAbiertasIntegrationTest} y {@code ordenes.OrdenBajaBloqueoIntegrationTest}
+ * (CU-06 S7).
+ */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @AutoConfigureMockMvc

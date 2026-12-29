@@ -2,8 +2,13 @@ package com.fieldflow.equipos;
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -20,12 +25,15 @@ import com.fieldflow.comun.paginacion.PaginaRequest;
 import com.fieldflow.comun.paginacion.PaginaResponse;
 import com.fieldflow.equipos.dto.EquipoRequest;
 import com.fieldflow.equipos.dto.EquipoResponse;
+import com.fieldflow.ordenes.OrdenesAbiertas;
 
 import jakarta.persistence.EntityManager;
 
 /** CU-04: alta, edición, consulta, listado por sede y baja lógica de equipos con los datos de su categoría. */
 @Service
 public class EquipoService {
+
+    private static final Logger log = LoggerFactory.getLogger(EquipoService.class);
 
     private static final Sort POR_CODIGO = Sort.by(Sort.Order.asc("codigo"), Sort.Order.asc("id"));
 
@@ -38,13 +46,15 @@ public class EquipoService {
     private final SedeService sedes;
     private final CategoriaService categorias;
     private final EntityManager entityManager;
+    private final OrdenesAbiertas ordenesAbiertas;
 
     public EquipoService(EquipoRepository equipos, SedeService sedes, CategoriaService categorias,
-            EntityManager entityManager) {
+            EntityManager entityManager, OrdenesAbiertas ordenesAbiertas) {
         this.equipos = equipos;
         this.sedes = sedes;
         this.categorias = categorias;
         this.entityManager = entityManager;
+        this.ordenesAbiertas = ordenesAbiertas;
     }
 
     /**
@@ -119,12 +129,45 @@ public class EquipoService {
     }
 
     /**
-     * Baja lógica; si ya estaba de baja no cambia nada. Falta 409 EQUIPO_CON_OT_ABIERTAS (propuesta), que espera a que
-     * existan las OT (CU-06).
+     * Baja lógica; si ya estaba de baja no cambia nada (204). Con OT sin finalizar, 409 EQUIPO_CON_OT_ABIERTAS (issue
+     * #4, propuesta; CU-06 S7) y el equipo sigue activo. El equipo se carga bloqueado (FOR UPDATE) antes de contar,
+     * como en {@code ClienteService#darDeBaja} (R4-001).
      */
     @Transactional
     public void darDeBaja(UUID id) {
-        buscarEquipo(id).darDeBaja();
+        Equipo equipo = bloqueado(() -> equipos.buscarParaModificar(id), id);
+        if (!equipo.isActivo()) {
+            return;
+        }
+        if (ordenesAbiertas.hayDelEquipo(id)) {
+            throw new NegocioException(HttpStatus.CONFLICT, "EQUIPO_CON_OT_ABIERTAS",
+                    "No se puede dar de baja: el equipo tiene OT sin finalizar.");
+        }
+        equipo.darDeBaja();
+    }
+
+    /**
+     * El equipo con bloqueo compartido (FOR SHARE) hasta el fin de la transacción, o 404 EQUIPO_NO_ENCONTRADO. Para
+     * CU-06 S7, como {@code ClienteService#buscarParaUsar}. Tiene que llamarse dentro de una transacción.
+     */
+    public Equipo buscarParaUsar(UUID id) {
+        return bloqueado(() -> equipos.buscarParaUsar(id), id);
+    }
+
+    /**
+     * Carga la fila con la consulta de bloqueo ({@code buscarParaModificar} o {@code buscarParaUsar}), o 404. Si otra
+     * transacción retiene un bloqueo incompatible más de 5 s, Postgres cancela la consulta ("lock timeout") y Spring
+     * lanza {@link CannotAcquireLockException}: se responde 409 EQUIPO_OCUPADO en lugar de 500, con un WARN en el log
+     * (CU-06 S7, decisión L9; el texto copia el de CATEGORIA_OCUPADA y TIPO_SERVICIO_OCUPADO, no está en el issue).
+     */
+    private Equipo bloqueado(Supplier<Optional<Equipo>> consulta, UUID id) {
+        try {
+            return consulta.get().orElseThrow(EquipoService::equipoNoEncontrado);
+        } catch (CannotAcquireLockException ex) {
+            log.warn("Venció la espera del bloqueo del equipo {}", id, ex);
+            throw new NegocioException(HttpStatus.CONFLICT, "EQUIPO_OCUPADO",
+                    "El equipo está siendo modificado por otra persona. Intenta nuevamente.");
+        }
     }
 
     private void verificarCodigoLibre(String codigo, UUID id) {
@@ -162,8 +205,11 @@ public class EquipoService {
     }
 
     private Equipo buscarEquipo(UUID id) {
-        return equipos.findById(id).orElseThrow(
-                () -> new NegocioException(HttpStatus.NOT_FOUND, "EQUIPO_NO_ENCONTRADO", "El equipo no existe."));
+        return equipos.findById(id).orElseThrow(EquipoService::equipoNoEncontrado);
+    }
+
+    private static NegocioException equipoNoEncontrado() {
+        return new NegocioException(HttpStatus.NOT_FOUND, "EQUIPO_NO_ENCONTRADO", "El equipo no existe.");
     }
 
     /** El equipo con todos los datos activos de su categoría, en su orden, y el valor guardado de cada uno (o null). */

@@ -89,8 +89,8 @@ public class Equipo {
     }
 
     /**
-     * Baja lógica; si ya estaba de baja no cambia nada. Falta 409 EQUIPO_CON_OT_ABIERTAS (propuesta), que espera a que
-     * existan las OT (CU-06).
+     * Baja lógica; si ya estaba de baja no cambia nada. La regla 409 EQUIPO_CON_OT_ABIERTAS (CU-06 S7) la verifica
+     * {@link EquipoService#darDeBaja} antes, porque depende de las OT.
      */
     public void darDeBaja() {
         this.activo = false;

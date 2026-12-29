@@ -160,6 +160,7 @@ Administradores y técnicos. Entidad `com.fieldflow.auth.Usuario`.
 - **Índice único `usuarios_email_unico` sobre `lower(email)`:** el email no distingue mayúsculas y no se repite, ni siquiera entre usuarios dados de baja. La aplicación además guarda el email normalizado (sin espacios y en minúsculas) y responde `409 EMAIL_DUPLICADO` antes de llegar al índice.
 - `password_hash` guarda solo el hash BCrypt; la contraseña nunca se devuelve.
 - Un usuario inactivo no puede iniciar sesión. El primer `ADMIN` lo crea `AdminInicial` al arrancar si la tabla está vacía.
+- No se da de baja un técnico con OT sin finalizar asignadas (`409 TECNICO_CON_OT_ABIERTAS`, CU-06 S7). La baja bloquea la fila (`SELECT ... FOR UPDATE`) antes de contar las OT; crear una OT con ese técnico la bloquea con `FOR SHARE` ([ADR 0010](adr/0010-bajas-con-ot-abiertas-y-bloqueos-al-crear-una-ot.md)).
 
 Issues: [CU-01 #1](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/1), [CU-05 #5](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/5).
 
@@ -176,6 +177,7 @@ Entidad `com.fieldflow.clientes.Sede`.
 - `cliente_id` es clave foránea a `clientes (id)`. Una sede no cambia nunca de cliente: la columna está mapeada con `updatable = false`.
 - **Índice `sedes_cliente_id`** (no único), porque las sedes se listan siempre por cliente.
 - No se puede crear una sede en un cliente dado de baja (`409 CLIENTE_INACTIVO`).
+- No se da de baja una sede con OT sin finalizar en sus equipos (`409 SEDE_CON_OT_ABIERTAS`), ni un cliente con OT sin finalizar en los equipos de cualquiera de sus sedes (`409 CLIENTE_CON_OT_ABIERTAS`) (CU-06 S7). Las dos bajas bloquean su fila (`SELECT ... FOR UPDATE`) antes de contar las OT; crear una OT bloquea la sede y el cliente de su equipo con `FOR SHARE` ([ADR 0010](adr/0010-bajas-con-ot-abiertas-y-bloqueos-al-crear-una-ot.md)).
 
 Issue: [CU-03 #3](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/3).
 
@@ -219,7 +221,7 @@ Equipos de cada sede, con los valores de los datos de su categoría. Entidad `co
 - **Índice único `equipos_codigo_unico` sobre `codigo`:** el código se guarda en mayúsculas y no se repite en todo el sistema, **tampoco entre los equipos dados de baja** (el issue #4 dice "único en todo el sistema" sin limitarlo a los activos). La API responde `409 CODIGO_DUPLICADO` antes de llegar al índice; si dos altas simultáneas pasan esa verificación, el índice rechaza la segunda y se responde el mismo `409`.
 - `atributos` es `JSONB` con un objeto `{ "<id del dato>": valor }` (`CHECK (jsonb_typeof(atributos) = 'object')`): un número en los datos `NUMERO` y un texto en `TEXTO`, `FECHA` (`AAAA-MM-DD`) y `LISTA` (una de sus opciones). Un dato sin valor no tiene clave. Las reglas de cada valor las valida la API contra los datos activos de la categoría (`DatosDeEquipo`). Los valores de un dato que la categoría quitó se conservan, también al editar el equipo, y vuelven a verse si el dato se reactiva con su `id` (ADR 0004). Ver el [ADR 0009](adr/0009-valores-de-equipos-en-jsonb-y-bloqueo-de-la-categoria.md).
 - Crear un equipo bloquea su categoría (`SELECT ... FOR UPDATE`, espera máxima 5 s), como la baja de la categoría: así nunca queda un equipo activo en una categoría dada de baja (`409 CATEGORIA_CON_EQUIPOS`, CU-13). No tiene `version`: el issue no la pide y la API no la expone.
-- Dar de baja un equipo no mira las OT todavía: `409 EQUIPO_CON_OT_ABIERTAS` (propuesta) espera a CU-06.
+- No se da de baja un equipo con OT sin finalizar (`409 EQUIPO_CON_OT_ABIERTAS`, CU-06 S7). La baja bloquea la fila (`SELECT ... FOR UPDATE`) antes de contar las OT; crear una OT la bloquea con `FOR SHARE` ([ADR 0010](adr/0010-bajas-con-ot-abiertas-y-bloqueos-al-crear-una-ot.md)).
 
 Issue: [CU-04 #4](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/4).
 
@@ -234,6 +236,8 @@ Issue: [CU-04 #4](https://github.com/No-Country-simulation/s-1226-equipo-17/issu
 - `creada_en` y `creada_por` registran quién la creó y cuándo; `iniciada_en` y `finalizada_en` quedan vacías hasta CU-11/CU-12.
 - `version` es la columna de `@Version`, expuesta como `version` en la API (`0` al crearla).
 - Al crear se verifica: equipo, tipo de servicio y técnico existentes (`404 EQUIPO_NO_ENCONTRADO`, `TIPO_SERVICIO_NO_ENCONTRADO`, `TECNICO_NO_ENCONTRADO`), el equipo con su sede y su cliente activos (`409 EQUIPO_INACTIVO`), el tipo activo (`409 TIPO_SERVICIO_INACTIVO`), de la categoría del equipo (`409 TIPO_SERVICIO_NO_APLICA`) y con ítems (`409 TIPO_SERVICIO_SIN_CHECKLIST`), y el técnico activo (`409 TECNICO_INACTIVO`). La fecha programada no puede ser anterior a hoy; "hoy" se calcula con el reloj de la aplicación (`RelojConfig`), en la zona `America/Argentina/Buenos_Aires`: el issue no la define y el equipo decidió esa.
+- Crear una OT carga el equipo, su sede, su cliente, el tipo de servicio y el técnico con `SELECT ... FOR SHARE` (espera máxima 5 s), en ese orden, y verifica `activo` con los bloqueos tomados: una baja simultánea de cualquiera de ellos y la creación se esperan, y nunca queda una OT nueva apuntando a algo dado de baja (CU-06 S7, [ADR 0010](adr/0010-bajas-con-ot-abiertas-y-bloqueos-al-crear-una-ot.md)).
+- Una OT con estado distinto de `FINALIZADA` impide dar de baja su equipo, su sede, su cliente y su técnico (`409 ..._CON_OT_ABIERTAS`). La consulta es una sola, `OrdenesAbiertas`.
 
 ### `items_orden` (V9, CU-06)
 
@@ -288,4 +292,3 @@ Estas partes del modelo no tienen migración todavía. Se describen según CLAUD
 | Asignar y consultar OT | CU-07 [#7](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/7), CU-08 [#8](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/8) | Las tablas ya existen (V9); faltan los endpoints. |
 | Contenido de la OT | CU-11 [#11](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/11), CU-12 [#12](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/12) | Las respuestas del checklist ya tienen columnas en `items_orden` y los eventos de estado su tabla; faltan observaciones, conformidad (`nombre` o `motivoAusencia`, nunca los dos) y notas de voz. |
 | Fotos | CU-12 [#12](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/12), CU-08 [#8](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/8) | El archivo nunca va a la base: la tabla guardará la OT, el momento (`ANTES` o `DESPUES`), la clave del archivo en el almacenamiento y la fecha. El id lo genera el celular. Ver el [ADR 0007](adr/0007-fotos-subidas-al-backend.md). |
-| `..._CON_OT_ABIERTAS` al dar de baja | CU-02 a CU-05 (propuesta) | Las OT ya existen (V9), pero dar de baja un cliente, una sede, un equipo o un técnico todavía no las mira: la regla es propuesta en sus issues y queda para otra tarea. |

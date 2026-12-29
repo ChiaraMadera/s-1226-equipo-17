@@ -18,13 +18,15 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import com.fieldflow.auth.dto.CrearTecnicoRequest;
 import com.fieldflow.auth.dto.EditarTecnicoRequest;
 import com.fieldflow.comun.error.NegocioException;
+import com.fieldflow.ordenes.OrdenesAbiertas;
 
 /** CU-05 S3: dos pedidos simultáneos pasan el chequeo previo y la base los frena con usuarios_email_unico. */
 class TecnicoServiceTest {
 
     private final UsuarioRepository usuarios = mock(UsuarioRepository.class);
     private final PasswordEncoder encoder = mock(PasswordEncoder.class);
-    private final TecnicoService servicio = new TecnicoService(usuarios, encoder);
+    private final TecnicoService servicio = new TecnicoService(usuarios, encoder,
+            mock(OrdenesAbiertas.class));
 
     private static DataIntegrityViolationException violacion(String restriccion) {
         return new DataIntegrityViolationException("could not execute statement",

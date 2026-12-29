@@ -22,6 +22,7 @@ import com.fieldflow.clientes.Sede;
 import com.fieldflow.clientes.SedeService;
 import com.fieldflow.comun.error.NegocioException;
 import com.fieldflow.equipos.dto.EquipoRequest;
+import com.fieldflow.ordenes.OrdenesAbiertas;
 
 import jakarta.persistence.EntityManager;
 
@@ -38,7 +39,8 @@ class EquipoServiceTest {
     private final EquipoRepository equipos = mock(EquipoRepository.class);
     private final SedeService sedes = mock(SedeService.class);
     private final CategoriaService categorias = mock(CategoriaService.class);
-    private final EquipoService servicio = new EquipoService(equipos, sedes, categorias, mock(EntityManager.class));
+    private final EquipoService servicio = new EquipoService(equipos, sedes, categorias, mock(EntityManager.class),
+            mock(OrdenesAbiertas.class));
 
     private final Categoria bombas = new Categoria("Bombas", List.of());
     private final Sede planta = new Sede(UUID.randomUUID(), "Planta", "Calle 1", null, null);
