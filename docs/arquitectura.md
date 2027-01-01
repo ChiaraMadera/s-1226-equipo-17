@@ -137,7 +137,8 @@ Una sola app React en `frontend/src/`. Un login común redirige según el rol a 
 | `features/auth/` | `LoginPage`, esquema zod del login, sesión en `localStorage` y cierre de sesión |
 | `features/clientes/` | `ClientesPage`, `ClienteDetallePage`, formularios de cliente y sede, hooks de TanStack Query |
 | `features/tecnicos/` | `TecnicosPage`, `TecnicoForm`, hooks de TanStack Query |
-| `features/catalogo/`, `ordenes/`, `mis-ot/`, `ejecucion/` | vacías (`.gitkeep`): ver [Pendiente](#pendiente) |
+| `features/ordenes/` | `OrdenesPage` (entrada "Nueva OT" y aviso "OT {numero} creada."; el listado es de CU-07/CU-08), `CrearOrdenPage` (CU-06: formulario de una pantalla con tres secciones), esquema zod, `ordenesApi.ts` y reparto de errores por sección (`erroresOrden.ts`) |
+| `features/catalogo/`, `mis-ot/`, `ejecucion/` | vacías (`.gitkeep`): ver [Pendiente](#pendiente) |
 | `db/` | `db.ts`: base Dexie `fieldflow` con las tablas `ordenes` y `cola` |
 | `sync/` | `cola.ts`: encolar acciones y leerlas por OT (sin envío al servidor todavía) |
 | `shared/` | `components/Pendiente.tsx` (pantalla de "pendiente") y `paginacion/paginaEnRango.ts` |
@@ -150,7 +151,9 @@ Rutas de la app (`app/router.tsx`):
 | `/login` | — | `LoginPage` |
 | `/admin/clientes`, `/admin/clientes/:clienteId` | `ADMIN` | `ClientesPage`, `ClienteDetallePage` |
 | `/admin/tecnicos` | `ADMIN` | `TecnicosPage` |
-| `/admin/ordenes`, `/admin/configuracion` | `ADMIN` | `Pendiente` (CU-06 a CU-08; CU-13 y CU-14) |
+| `/admin/ordenes` | `ADMIN` | `OrdenesPage`: "Nueva OT" y el aviso de OT creada; el listado sigue pendiente (CU-07, CU-08) |
+| `/admin/ordenes/nueva` | `ADMIN` | `CrearOrdenPage` (CU-06) |
+| `/admin/configuracion` | `ADMIN` | `Pendiente` (CU-13 y CU-14) |
 | `/tecnico/mis-ot`, `/tecnico/ot/:id` | `TECNICO` | `Pendiente` (CU-10 y CU-12; CU-11) |
 
 - **Pantallas del admin:** siempre con conexión, con TanStack Query contra la API. Los errores `4xx` no se reintentan; los `5xx` y los de red se reintentan hasta 3 veces (`api/reintentos.ts`).
@@ -258,7 +261,6 @@ Nada de esta sección existe todavía en el código. Se describe según los issu
 | Historial del equipo | CU-09 [#9](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/9) | paquete `equipos` |
 | Pantalla de categorías | CU-13 [#13](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/13) (el backend ya está) | `features/catalogo/` |
 | Pantalla de tipos de servicio y checklists | CU-14 [#14](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/14) (el backend ya está) | `features/catalogo/` |
-| Pantalla de crear OT | CU-06 [#6](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/6) (el backend ya está) | `features/ordenes/` |
 | Asignar y consultar OT | CU-07 [#7](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/7), CU-08 [#8](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/8) | paquete `ordenes`, `features/ordenes/` |
 | Mis OT y descarga al celular | CU-10 [#10](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/10) | paquetes `ordenes` y `sync`, `features/mis-ot/`, `sync/`, `db/` |
 | Ejecutar una OT sin conexión | CU-11 [#11](https://github.com/No-Country-simulation/s-1226-equipo-17/issues/11) | `features/ejecucion/`, `db/`, `sync/` |
