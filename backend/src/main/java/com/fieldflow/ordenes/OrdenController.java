@@ -6,17 +6,23 @@ import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.fieldflow.comun.paginacion.PaginaResponse;
 import com.fieldflow.ordenes.dto.CrearOrdenRequest;
+import com.fieldflow.ordenes.dto.FiltroOrdenesRequest;
 import com.fieldflow.ordenes.dto.OrdenResponse;
+import com.fieldflow.ordenes.dto.OrdenResumenResponse;
 
 import jakarta.validation.Valid;
 
-/** CU-06. Solo ADMIN: SeguridadConfig restringe /api/** a ese rol. */
+/** CU-06 (crear) y CU-08 (listar y ver el detalle). Solo ADMIN: SeguridadConfig restringe /api/** a ese rol. */
 @RestController
 @RequestMapping("/api/ordenes")
 public class OrdenController {
@@ -33,5 +39,16 @@ public class OrdenController {
             @AuthenticationPrincipal Jwt token) {
         OrdenResponse creada = ordenes.crear(pedido, UUID.fromString(token.getSubject()));
         return ResponseEntity.created(URI.create("/api/ordenes/" + creada.id())).body(creada);
+    }
+
+    /** CU-08: filtros estado, tecnicoId, equipoId, desde, hasta, pagina y tamano (todos opcionales). */
+    @GetMapping
+    public PaginaResponse<OrdenResumenResponse> listar(@Valid @ModelAttribute FiltroOrdenesRequest filtros) {
+        return ordenes.listar(filtros);
+    }
+
+    @GetMapping("/{ordenId}")
+    public OrdenResponse consultar(@PathVariable UUID ordenId) {
+        return ordenes.consultar(ordenId);
     }
 }

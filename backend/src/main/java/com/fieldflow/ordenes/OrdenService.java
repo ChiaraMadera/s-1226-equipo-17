@@ -5,6 +5,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,18 +20,25 @@ import com.fieldflow.clientes.Sede;
 import com.fieldflow.clientes.SedeService;
 import com.fieldflow.clientes.dto.ClienteResponse;
 import com.fieldflow.comun.error.NegocioException;
+import com.fieldflow.comun.paginacion.PaginaResponse;
 import com.fieldflow.equipos.Equipo;
 import com.fieldflow.equipos.EquipoService;
 import com.fieldflow.equipos.dto.EquipoResponse;
 import com.fieldflow.ordenes.dto.CrearOrdenRequest;
+import com.fieldflow.ordenes.dto.FiltroOrdenesRequest;
+import com.fieldflow.ordenes.dto.HistorialEquipoResponse;
 import com.fieldflow.ordenes.dto.OrdenResponse;
+import com.fieldflow.ordenes.dto.OrdenResumenResponse;
 import com.fieldflow.ordenes.dto.ReferenciaResponse;
 
 import jakarta.persistence.EntityManager;
 
-/** CU-06: crear una OT. */
+/** CU-06: crear una OT. CU-08: listar las OT y ver el detalle de una. */
 @Service
 public class OrdenService {
+
+    /** CU-08 S3: cuántas OT finalizadas del equipo trae el detalle (el historial completo es de CU-09). */
+    static final int HISTORIAL_EN_DETALLE = 5;
 
     private final OrdenTrabajoRepository ordenes;
     private final EquipoService equipos;
@@ -100,14 +108,44 @@ public class OrdenService {
         }
         OrdenTrabajo orden = new OrdenTrabajo(ordenes.siguienteNumero(), equipoBloqueado, tipo, tecnico,
                 pedido.fecha(), pedido.instrucciones(), creador, Instant.now().truncatedTo(ChronoUnit.MICROS));
-        return respuesta(ordenes.saveAndFlush(orden), equipo, sede, ClienteResponse.de(cliente));
+        return respuesta(ordenes.saveAndFlush(orden), equipo, sede, ClienteResponse.de(cliente), List.of());
     }
 
+    /**
+     * GET /api/ordenes (CU-08): los filtros ya validados ({@link FiltroOrdenesRequest}) se combinan con "y"; orden por
+     * fecha programada y número descendentes. Cada fila sale armada de una sola consulta (sin N+1).
+     */
+    @Transactional(readOnly = true)
+    public PaginaResponse<OrdenResumenResponse> listar(FiltroOrdenesRequest filtros) {
+        return PaginaResponse.de(ordenes.buscar(filtros.estadoFiltro(), filtros.tecnicoFiltro(),
+                filtros.equipoFiltro(), filtros.desdeFiltro(), filtros.hastaFiltro(), filtros.paginacion()),
+                fila -> fila);
+    }
+
+    /**
+     * GET /api/ordenes/{ordenId} (CU-08): la OT completa con la misma forma que la respuesta de {@link #crear} (S4), el
+     * equipo con el valor actual de los datos de su categoría y el historial del equipo (S3: las últimas
+     * {@value #HISTORIAL_EN_DETALLE} finalizadas, sin esta). 404 ORDEN_NO_ENCONTRADA si no existe. Las OT no se dan de
+     * baja, y el equipo, la sede y el cliente se muestran aunque estén de baja.
+     */
+    @Transactional(readOnly = true)
+    public OrdenResponse consultar(UUID ordenId) {
+        OrdenTrabajo orden = ordenes.buscarDetalle(ordenId).orElseThrow(
+                () -> new NegocioException(HttpStatus.NOT_FOUND, "ORDEN_NO_ENCONTRADA", "La OT no existe."));
+        EquipoResponse equipo = equipos.consultar(orden.getEquipo().getId());
+        Sede sede = sedes.buscarSede(equipo.sedeId());
+        ClienteResponse cliente = clientes.consultar(sede.getClienteId());
+        List<HistorialEquipoResponse> historial = ordenes.historialDelEquipo(equipo.id(), orden.getId(),
+                Limit.of(HISTORIAL_EN_DETALLE));
+        return respuesta(orden, equipo, sede, cliente, historial);
+    }
+
+    /** La OT completa, la misma forma para crear y para el detalle (CU-08 S4). */
     private static OrdenResponse respuesta(OrdenTrabajo o, EquipoResponse equipo, Sede sede,
-            ClienteResponse cliente) {
+            ClienteResponse cliente, List<HistorialEquipoResponse> historial) {
         return new OrdenResponse(o.getId(), o.getNumero(), o.getEstado(), o.getFechaProgramada(),
                 o.getInstrucciones(), o.getCreadaEn(), o.getIniciadaEn(), o.getFinalizadaEn(),
-                o.getFotosAntesMinimas(), o.getFotosDespuesMinimas(), o.getVersion(),
+                o.getFotosAntesMinimas(), o.getFotosDespuesMinimas(), o.getVersion(), null,
                 new ReferenciaResponse(cliente.id(), cliente.nombre()),
                 new OrdenResponse.SedeOrden(sede.getId(), sede.getNombre(), sede.getDireccion(),
                         sede.getContactoNombre(), sede.getContactoTelefono()),
@@ -121,7 +159,7 @@ public class OrdenService {
                 List.of(), List.of(), null, null,
                 o.getEventos().stream().map(e -> new OrdenResponse.EventoResponse(e.getEstadoAnterior(),
                         e.getEstadoNuevo(), referencia(e.getUsuario()), e.getOcurridoEn())).toList(),
-                List.of());
+                historial);
     }
 
     private static ReferenciaResponse referencia(Usuario u) {
