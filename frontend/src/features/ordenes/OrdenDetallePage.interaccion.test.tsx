@@ -55,6 +55,7 @@ describe('Detalle de una OT (CU-08, pantalla)', () => {
     URL.createObjectURL = crearUrl
     URL.revokeObjectURL = revocarUrl
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it('una OT finalizada muestra datos generales, cliente y sede, equipo con sus datos, técnico y quién la creó', async () => {
@@ -81,6 +82,21 @@ describe('Detalle de una OT (CU-08, pantalla)', () => {
     expect(within(equipo).getByText('Horómetro')).toBeInTheDocument()
 
     expect(within(region('Técnico')).getByText('Ana Pérez')).toBeInTheDocument()
+  })
+
+  it('un dato de la categoría con el mismo nombre que un dato fijo ("Modelo") muestra las dos filas, sin claves repetidas', async () => {
+    const errorConsola = vi.spyOn(console, 'error')
+    const atributo = { atributoId: 'aa02', nombre: 'Modelo', tipoDato: 'TEXTO' as const, unidad: null, valor: 'Serie 2024' }
+    servidor({ ...FINALIZADA, equipo: { ...FINALIZADA.equipo, atributos: [...FINALIZADA.equipo.atributos, atributo] } })
+    renderizarEn('/admin/ordenes/e8c3')
+    await titulo()
+
+    const equipo = region('Equipo')
+    expect(within(equipo).getAllByText('Modelo')).toHaveLength(2)
+    expect(within(equipo).getByText('GA-30')).toBeInTheDocument()
+    expect(within(equipo).getByText('Serie 2024')).toBeInTheDocument()
+    const avisosDeClave = errorConsola.mock.calls.filter((args) => args.some((a) => String(a).includes('same key')))
+    expect(avisosDeClave).toEqual([])
   })
 
   it('la línea de tiempo muestra cada hecho con su hora, de más antiguo a más reciente', async () => {

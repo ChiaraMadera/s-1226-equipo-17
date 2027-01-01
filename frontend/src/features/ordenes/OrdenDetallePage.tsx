@@ -31,12 +31,15 @@ function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) 
   )
 }
 
-/** Pares "dato: valor"; los valores vacíos se muestran como "—". */
+/**
+ * Pares "dato: valor"; los valores vacíos se muestran como "—". La clave es la posición: un dato de la categoría puede
+ * llamarse igual que un dato fijo ("Modelo") y la lista no cambia de orden.
+ */
 function Datos({ filas }: { filas: [string, ReactNode][] }) {
   return (
     <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px var(--espacio)' }}>
-      {filas.map(([dato, valor]) => (
-        <div key={dato} style={{ display: 'contents' }}>
+      {filas.map(([dato, valor], i) => (
+        <div key={i} style={{ display: 'contents' }}>
           <dt style={{ color: 'var(--color-suave)' }}>{dato}</dt>
           <dd style={{ margin: 0 }}>{valor === null || valor === '' ? '—' : valor}</dd>
         </div>
