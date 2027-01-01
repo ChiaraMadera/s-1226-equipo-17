@@ -133,11 +133,11 @@ Una sola app React en `frontend/src/`. Un login común redirige según el rol a 
 | Carpeta | Qué hay hoy |
 | --- | --- |
 | `app/` | `router.tsx` (rutas), `RequireRol.tsx` (protección por rol), `layouts.tsx` (`AdminLayout`, `TecnicoLayout`), `Inicio.tsx` y `queryClient.ts` |
-| `api/` | `cliente.ts` (función `api()` con base `VITE_API_URL`, token y `ApiError`), `errores.ts`, `paginacion.ts`, `reintentos.ts` |
+| `api/` | `cliente.ts` (función `api()` con base `VITE_API_URL`, token y `ApiError`; `apiArchivo()` baja con el token las fotos, notas de voz y firma de una OT), `errores.ts`, `paginacion.ts`, `reintentos.ts` |
 | `features/auth/` | `LoginPage`, esquema zod del login, sesión en `localStorage` y cierre de sesión |
 | `features/clientes/` | `ClientesPage`, `ClienteDetallePage`, formularios de cliente y sede, hooks de TanStack Query |
 | `features/tecnicos/` | `TecnicosPage`, `TecnicoForm`, hooks de TanStack Query |
-| `features/ordenes/` | `OrdenesPage` (entrada "Nueva OT" y aviso "OT {numero} creada."; el listado es de CU-07/CU-08), `CrearOrdenPage` (CU-06: formulario de una pantalla con tres secciones), esquema zod, `ordenesApi.ts` y reparto de errores por sección (`erroresOrden.ts`) |
+| `features/ordenes/` | `OrdenesPage` (CU-08: listado con filtros por estado, técnico y fechas, paginado, y "Nueva OT"), `OrdenDetallePage` (CU-08: detalle con la línea de tiempo "Recorrido de la OT", `lineaDeTiempo.ts`), `CrearOrdenPage` (CU-06: formulario de una pantalla con tres secciones; al crear abre el detalle con "OT {numero} creada."), esquemas zod, `ordenesApi.ts` y reparto de errores por sección (`erroresOrden.ts`) |
 | `features/catalogo/`, `mis-ot/`, `ejecucion/` | vacías (`.gitkeep`): ver [Pendiente](#pendiente) |
 | `db/` | `db.ts`: base Dexie `fieldflow` con las tablas `ordenes` y `cola` |
 | `sync/` | `cola.ts`: encolar acciones y leerlas por OT (sin envío al servidor todavía) |
@@ -151,8 +151,10 @@ Rutas de la app (`app/router.tsx`):
 | `/login` | — | `LoginPage` |
 | `/admin/clientes`, `/admin/clientes/:clienteId` | `ADMIN` | `ClientesPage`, `ClienteDetallePage` |
 | `/admin/tecnicos` | `ADMIN` | `TecnicosPage` |
-| `/admin/ordenes` | `ADMIN` | `OrdenesPage`: "Nueva OT" y el aviso de OT creada; el listado sigue pendiente (CU-07, CU-08) |
+| `/admin/ordenes` | `ADMIN` | `OrdenesPage` (CU-08): listado de OT y "Nueva OT" |
 | `/admin/ordenes/nueva` | `ADMIN` | `CrearOrdenPage` (CU-06) |
+| `/admin/ordenes/:ordenId` | `ADMIN` | `OrdenDetallePage` (CU-08): detalle de la OT |
+| `/admin/equipos/:equipoId/historial` | `ADMIN` | `Pendiente` (CU-09); el detalle de la OT enlaza acá con "Ver historial completo" |
 | `/admin/configuracion` | `ADMIN` | `Pendiente` (CU-13 y CU-14) |
 | `/tecnico/mis-ot`, `/tecnico/ot/:id` | `TECNICO` | `Pendiente` (CU-10 y CU-12; CU-11) |
 
