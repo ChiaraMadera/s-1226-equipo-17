@@ -12,9 +12,10 @@ import com.fieldflow.equipos.dto.EquipoResponse;
 import com.fieldflow.ordenes.EstadoOrden;
 
 /**
- * La OT completa (CU-06, respuesta de POST /api/ordenes). {@code fotos}, {@code notasVoz} e {@code historialEquipo}
- * van vacíos y {@code observaciones} y {@code conformidad} null: son de CU-12, CU-11 y CU-09 (S4). La arma
- * {@code OrdenService}.
+ * La OT completa: respuesta 201 de POST /api/ordenes (CU-06) y de GET /api/ordenes/{ordenId} (CU-08 S4, la misma
+ * forma). {@code fotos} y {@code notasVoz} van vacíos y {@code observaciones}, {@code conformidad} y
+ * {@code confirmacionEquipo} null: son de CU-12, CU-11 y CU-18 (propuesta) y todavía no se guardan (CU-06 S4, CU-08 S2).
+ * {@code historialEquipo} (CU-08 S3) va vacío al crear y lleno en el detalle. La arma {@code OrdenService}.
  */
 public record OrdenResponse(
         UUID id,
@@ -28,6 +29,7 @@ public record OrdenResponse(
         int fotosAntesMinimas,
         int fotosDespuesMinimas,
         long version,
+        String confirmacionEquipo,
         ReferenciaResponse cliente,
         SedeOrden sede,
         EquipoOrden equipo,
@@ -40,7 +42,7 @@ public record OrdenResponse(
         Object observaciones,
         Object conformidad,
         List<EventoResponse> eventos,
-        List<Object> historialEquipo) {
+        List<HistorialEquipoResponse> historialEquipo) {
 
     /** La sede: { id, nombre, direccion, contactoNombre, contactoTelefono }. */
     public record SedeOrden(UUID id, String nombre, String direccion, String contactoNombre,
