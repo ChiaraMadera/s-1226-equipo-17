@@ -138,7 +138,8 @@ class OrdenIntegrationTest {
             + "'0c14a000-0000-4000-8000-000000000002', '0c14a000-0000-4000-8000-000000000003'";
 
     private static final Set<String> FORMA_OT = Set.of("id", "numero", "estado", "fechaProgramada", "instrucciones",
-            "creadaEn", "iniciadaEn", "finalizadaEn", "fotosAntesMinimas", "fotosDespuesMinimas", "version", "cliente",
+            "creadaEn", "iniciadaEn", "finalizadaEn", "fotosAntesMinimas", "fotosDespuesMinimas", "version",
+            "confirmacionEquipo", "cliente",
             "sede", "equipo", "tipoServicio", "tecnico", "creadaPor", "checklist", "fotos", "notasVoz", "observaciones",
             "conformidad", "eventos", "historialEquipo");
     private static final Set<String> FORMA_ITEM = Set.of("id", "posicion", "texto", "tipoRespuesta", "opciones",
