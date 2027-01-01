@@ -13,11 +13,13 @@ import { ASIGNADA, FINALIZADA } from './ordenesDePrueba'
 
 // Criterios de aceptación de la pantalla del detalle de CU-08 (issue #8). Las horas se muestran en Buenos Aires (UTC-3).
 
-function servidor(orden: OrdenDetalle = FINALIZADA) {
+function servidor(orden: OrdenDetalle = FINALIZADA, statusArchivos = 200) {
   return simularApi(({ metodo, url }) => {
     if (metodo === 'GET' && url === `/api/ordenes/${orden.id}`) return { status: 200, cuerpo: orden }
     // Fotos, notas de voz y firma: el cuerpo no importa, la pantalla lo muestra desde un blob.
-    if (metodo === 'GET' && url.endsWith('/archivo')) return { status: 200, cuerpo: 'archivo' }
+    if (metodo === 'GET' && url.endsWith('/archivo')) {
+      return statusArchivos === 200 ? { status: 200, cuerpo: 'archivo' } : { status: statusArchivos, cuerpo: { codigo: 'FOTO_NO_ENCONTRADA', mensaje: 'La foto no existe.' } }
+    }
     return { status: 404, cuerpo: { codigo: 'ORDEN_NO_ENCONTRADA', mensaje: 'La OT no existe.' } }
   })
 }
@@ -133,6 +135,40 @@ describe('Detalle de una OT (CU-08, pantalla)', () => {
     const conformidad = region('Conformidad')
     expect(within(conformidad).getByText('Marcos Díaz')).toBeInTheDocument()
     expect(await within(conformidad).findByRole('img', { name: 'Firma de Marcos Díaz' })).toBeInTheDocument()
+  })
+
+  it('al salir del detalle libera cada blob que creó (foto, nota de voz y firma)', async () => {
+    servidor()
+    const usuario = userEvent.setup()
+    renderizarEn('/admin/ordenes/e8c3')
+    await titulo()
+    // Los tres archivos cargados: foto, nota de voz y firma.
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(3))
+    await within(region('Conformidad')).findByRole('img', { name: 'Firma de Marcos Díaz' })
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+
+    await usuario.click(screen.getByRole('link', { name: 'Volver a Órdenes' }))
+
+    const creadas = vi.mocked(URL.createObjectURL).mock.results.map((r) => r.value as string)
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledTimes(3))
+    const liberadas = vi.mocked(URL.revokeObjectURL).mock.calls.map(([url]) => url)
+    expect([...liberadas].sort()).toEqual([...creadas].sort())
+  })
+
+  it('un archivo que responde 404 muestra "No se pudo cargar el archivo." y el resto del detalle se ve igual', async () => {
+    servidor(FINALIZADA, 404)
+    renderizarEn('/admin/ordenes/e8c3')
+    await titulo()
+
+    await waitFor(() => expect(screen.getAllByText('No se pudo cargar el archivo.')).toHaveLength(3))
+    expect(within(region('Fotos de antes')).getByText('No se pudo cargar el archivo.')).toBeInTheDocument()
+    expect(within(region('Observaciones')).getByText('No se pudo cargar el archivo.')).toBeInTheDocument()
+    expect(within(region('Conformidad')).getByText('No se pudo cargar el archivo.')).toBeInTheDocument()
+    expect(within(region('Conformidad')).getByText('Marcos Díaz')).toBeInTheDocument()
+    expect(within(region('Observaciones')).getByText(/Requiere repuesto/)).toBeInTheDocument()
+    expect(within(region('Checklist')).getAllByRole('listitem')).toHaveLength(3)
+    expect(within(region('Recorrido de la OT')).getAllByRole('listitem')).toHaveLength(8)
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
   })
 
   it('una conformidad sin firma muestra solo el nombre', async () => {

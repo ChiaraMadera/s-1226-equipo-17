@@ -32,4 +32,19 @@ describe('apiArchivo', () => {
     await expect(apiArchivo('/api/fotos/f-1/archivo')).rejects.toMatchObject({ status: 404, error: cuerpo })
     await expect(api('/api/fotos/f-1/archivo')).rejects.toBeInstanceOf(ApiError)
   })
+
+  it.each([
+    [401, { codigo: 'NO_AUTENTICADO', mensaje: 'Tu sesión no es válida o venció.' }],
+    [403, { codigo: 'SIN_PERMISO', mensaje: 'No tienes permiso para esta acción.' }],
+  ])('un %i lanza un ApiError con el cuerpo del servidor; el pedido va a la ruta dada y sin Content-Type', async (status, cuerpo) => {
+    const { pedidos } = simularApi(() => ({ status, cuerpo }))
+
+    const error = await apiArchivo('/api/ordenes/o-1/firma/archivo').catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status, error: cuerpo })
+    expect(pedidos.map((p) => [p.metodo, p.url])).toEqual([['GET', '/api/ordenes/o-1/firma/archivo']])
+    const opciones = vi.mocked(fetch).mock.calls[0][1] as RequestInit
+    expect(new Headers(opciones.headers).has('Content-Type')).toBe(false)
+  })
 })

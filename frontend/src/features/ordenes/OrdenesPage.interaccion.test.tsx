@@ -147,6 +147,18 @@ describe('Listado de OT (CU-08, pantalla)', () => {
     expect(listados(pedidos)).toHaveLength(antes)
   })
 
+  it('un 400 del listado muestra el mensaje del campo que viene en `campos`', async () => {
+    simularApi(({ url }) => {
+      if (url.startsWith('/api/tecnicos?')) return { status: 200, cuerpo: paginar(TECNICOS, 0, 100) }
+      const cuerpo = { codigo: 'VALIDACION', mensaje: 'Hay campos con errores.', campos: { estado: 'El estado no es válido.' } }
+      return { status: 400, cuerpo }
+    })
+    renderizarEn('/admin/ordenes')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('El estado no es válido.')
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
   it('un clic en la fila abre el detalle de esa OT', async () => {
     servidor()
     const usuario = userEvent.setup()
