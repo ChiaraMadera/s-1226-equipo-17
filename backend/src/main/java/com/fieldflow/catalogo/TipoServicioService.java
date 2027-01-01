@@ -167,6 +167,22 @@ public class TipoServicioService {
     }
 
     /**
+     * El tipo de servicio (activo o no) con bloqueo compartido (FOR SHARE) hasta el fin de la transacción, o 404
+     * TIPO_SERVICIO_NO_ENCONTRADO. Para CU-06 S7 (R4-001): {@code OrdenService.crear} lo usa para que una edición o
+     * baja simultánea del tipo y la OT nueva se esperen (la OT ve el {@code activo} y la plantilla confirmados). Si
+     * otra transacción retiene el bloqueo de escritura más de 5 s, 409 TIPO_SERVICIO_OCUPADO, como al editar o dar de
+     * baja. Tiene que llamarse dentro de una transacción.
+     */
+    public TipoServicio buscarParaUsar(UUID id) {
+        try {
+            return tipos.buscarParaUsar(id).orElseThrow(TipoServicioService::tipoNoEncontrado);
+        } catch (CannotAcquireLockException ex) {
+            log.warn("Venció la espera del bloqueo del tipo de servicio {}", id, ex);
+            throw tipoOcupado();
+        }
+    }
+
+    /**
      * Carga el tipo bloqueado para {@link #editar} y {@link #darDeBaja}. Si otra transacción retiene el bloqueo más de
      * 5 s, responde 409 TIPO_SERVICIO_OCUPADO en lugar de 500, como CATEGORIA_OCUPADA en CU-13. El código y el mensaje
      * no están en el issue #14.
@@ -176,9 +192,13 @@ public class TipoServicioService {
             return tipos.buscarParaModificar(id).orElseThrow(TipoServicioService::tipoNoEncontrado);
         } catch (CannotAcquireLockException ex) {
             log.warn("Venció la espera del bloqueo del tipo de servicio {}", id, ex);
-            throw new NegocioException(HttpStatus.CONFLICT, "TIPO_SERVICIO_OCUPADO",
-                    "El tipo de servicio está siendo modificado por otra persona. Intenta nuevamente.");
+            throw tipoOcupado();
         }
+    }
+
+    private static NegocioException tipoOcupado() {
+        return new NegocioException(HttpStatus.CONFLICT, "TIPO_SERVICIO_OCUPADO",
+                "El tipo de servicio está siendo modificado por otra persona. Intenta nuevamente.");
     }
 
     private static NegocioException tipoNoEncontrado() {

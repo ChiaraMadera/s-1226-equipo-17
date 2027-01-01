@@ -37,7 +37,10 @@ import com.fieldflow.auth.UsuarioRepository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** Criterios de aceptación de CU-03 (issue #3), salvo SEDE_CON_OT_ABIERTAS (espera a CU-04/CU-06). */
+/**
+ * Criterios de aceptación de CU-03 (issue #3). SEDE_CON_OT_ABIERTAS se prueba con OT reales en
+ * {@code ordenes.BajaConOtAbiertasIntegrationTest} (CU-06 S7).
+ */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @AutoConfigureMockMvc

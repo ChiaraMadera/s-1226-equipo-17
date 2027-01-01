@@ -48,6 +48,16 @@ public interface TipoServicioRepository extends JpaRepository<TipoServicio, UUID
     Optional<TipoServicio> buscarParaModificar(@Param("id") UUID id);
 
     /**
+     * El tipo de servicio para crear una OT (CU-06 S7, R4-001), con bloqueo compartido (SELECT ... FOR SHARE) hasta el
+     * fin de la transacción y una espera máxima de 5 segundos: espera a una edición o baja sin confirmar y copia la
+     * plantilla confirmada; una edición o baja que llega después espera a la OT. Dos creaciones no se esperan.
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "5000"))
+    @Query("select t from TipoServicio t where t.id = :id")
+    Optional<TipoServicio> buscarParaUsar(@Param("id") UUID id);
+
+    /**
      * Si otro tipo de servicio activo (distinto de {@code id}) de la categoría ya usa el nombre, sin distinguir
      * mayúsculas. Usa lower() como el índice único tipos_servicio_nombre_activo_unico (V6).
      */

@@ -1,8 +1,13 @@
 package com.fieldflow.auth;
 
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -16,10 +21,13 @@ import com.fieldflow.auth.dto.TecnicoResponse;
 import com.fieldflow.comun.error.NegocioException;
 import com.fieldflow.comun.paginacion.PaginaRequest;
 import com.fieldflow.comun.paginacion.PaginaResponse;
+import com.fieldflow.ordenes.OrdenesAbiertas;
 
 /** CU-05: alta, edición, consulta, listado y baja lógica de técnicos (usuarios con rol TECNICO). */
 @Service
 public class TecnicoService {
+
+    private static final Logger log = LoggerFactory.getLogger(TecnicoService.class);
 
     /** Índice único de V1 sobre lower(email). */
     static final String INDICE_EMAIL_UNICO = "usuarios_email_unico";
@@ -28,10 +36,13 @@ public class TecnicoService {
 
     private final UsuarioRepository usuarios;
     private final PasswordEncoder passwordEncoder;
+    private final OrdenesAbiertas ordenesAbiertas;
 
-    public TecnicoService(UsuarioRepository usuarios, PasswordEncoder passwordEncoder) {
+    public TecnicoService(UsuarioRepository usuarios, PasswordEncoder passwordEncoder,
+            OrdenesAbiertas ordenesAbiertas) {
         this.usuarios = usuarios;
         this.passwordEncoder = passwordEncoder;
+        this.ordenesAbiertas = ordenesAbiertas;
     }
 
     @Transactional(readOnly = true)
@@ -70,17 +81,61 @@ public class TecnicoService {
         return TecnicoResponse.de(guardar(tecnico));
     }
 
-    /** Baja lógica; si ya estaba de baja no cambia nada. El login ya rechaza a los inactivos (CU-01). */
+    /**
+     * Baja lógica; si ya estaba de baja no cambia nada (204). El login ya rechaza a los inactivos (CU-01). Con OT sin
+     * finalizar asignadas a él, 409 TECNICO_CON_OT_ABIERTAS (issue #5, propuesta; CU-06 S7) y sigue activo. El usuario
+     * se carga bloqueado (FOR UPDATE) antes de contar: una OT que se está creando con este técnico lo tiene con FOR
+     * SHARE ({@link #buscarParaUsar}), así que la baja la espera y la cuenta (R4-001).
+     */
     @Transactional
     public void darDeBaja(UUID id) {
-        buscarTecnico(id).darDeBaja();
+        Usuario tecnico = bloqueado(() -> usuarios.buscarParaModificar(id), id);
+        if (!tecnico.isActivo()) {
+            return;
+        }
+        if (ordenesAbiertas.hayDelTecnico(id)) {
+            throw new NegocioException(HttpStatus.CONFLICT, "TECNICO_CON_OT_ABIERTAS",
+                    "No se puede dar de baja: el técnico tiene OT sin finalizar. Reasígnalas primero.");
+        }
+        tecnico.darDeBaja();
+    }
+
+    /**
+     * El técnico (activo o no) con bloqueo compartido (FOR SHARE) hasta el fin de la transacción, o 404
+     * TECNICO_NO_ENCONTRADO si no existe o no es técnico. Para CU-06 S7: {@code OrdenService.crear} lo usa para que una
+     * baja simultánea y la OT nueva se esperen. Tiene que llamarse dentro de una transacción.
+     */
+    public Usuario buscarParaUsar(UUID id) {
+        return bloqueado(() -> usuarios.buscarParaUsar(id), id);
+    }
+
+    /**
+     * Carga la fila con la consulta de bloqueo ({@code buscarParaModificar} o {@code buscarParaUsar}), o 404. Si otra
+     * transacción retiene un bloqueo incompatible más de 5 s, Postgres cancela la consulta ("lock timeout") y Spring
+     * lanza {@link CannotAcquireLockException}: se responde 409 TECNICO_OCUPADO en lugar de 500, con un WARN en el log
+     * (CU-06 S7, decisión L9; el texto copia el de CATEGORIA_OCUPADA y TIPO_SERVICIO_OCUPADO, no está en el issue).
+     */
+    private Usuario bloqueado(Supplier<Optional<Usuario>> consulta, UUID id) {
+        try {
+            return consulta.get().filter(TecnicoService::esTecnico).orElseThrow(TecnicoService::tecnicoNoEncontrado);
+        } catch (CannotAcquireLockException ex) {
+            log.warn("Venció la espera del bloqueo del técnico {}", id, ex);
+            throw new NegocioException(HttpStatus.CONFLICT, "TECNICO_OCUPADO",
+                    "El técnico está siendo modificado por otra persona. Intenta nuevamente.");
+        }
     }
 
     private Usuario buscarTecnico(UUID id) {
-        return usuarios.findById(id)
-                .filter(u -> u.getRol() == Rol.TECNICO)
-                .orElseThrow(() -> new NegocioException(HttpStatus.NOT_FOUND, "TECNICO_NO_ENCONTRADO",
-                        "El técnico no existe."));
+        return usuarios.findById(id).filter(TecnicoService::esTecnico)
+                .orElseThrow(TecnicoService::tecnicoNoEncontrado);
+    }
+
+    private static boolean esTecnico(Usuario u) {
+        return u.getRol() == Rol.TECNICO;
+    }
+
+    private static NegocioException tecnicoNoEncontrado() {
+        return new NegocioException(HttpStatus.NOT_FOUND, "TECNICO_NO_ENCONTRADO", "El técnico no existe.");
     }
 
     /**

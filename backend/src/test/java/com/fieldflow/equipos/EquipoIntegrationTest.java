@@ -46,9 +46,10 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Criterios de aceptación de backend de CU-04 (issue #4), marcados con {@code CA:}, y CU-04 S3 (cantidadEquipos y 409
  * CATEGORIA_CON_EQUIPOS de CU-13 con equipos reales). Quedan fuera: "veo solo los datos de esa categoría, cada uno con
- * el control de su tipo" (pantalla, T2), "un equipo con una OT Asignada → 409 EQUIPO_CON_OT_ABIERTAS" (propuesta,
- * espera a CU-06) y "un equipo dado de baja sigue mostrando sus OT en el historial" (CU-09). De este último se prueba
- * la parte que existe: el equipo dado de baja se sigue consultando.
+ * el control de su tipo" (pantalla, T2) y "un equipo dado de baja sigue mostrando sus OT en el historial" (CU-09). De
+ * este último se prueba la parte que existe: el equipo dado de baja se sigue consultando. "Un equipo con una OT
+ * Asignada → 409 EQUIPO_CON_OT_ABIERTAS" se prueba con OT reales en {@code ordenes.BajaConOtAbiertasIntegrationTest}
+ * (CU-06 S7).
  * <p>
  * Usa las categorías de ejemplo de V5 (ids fijos) sin cambiarlas; las pruebas que dan de baja una categoría o cambian
  * sus datos crean categorías propias, que se borran al terminar.

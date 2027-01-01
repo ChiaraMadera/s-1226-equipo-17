@@ -28,6 +28,7 @@ Cada ADR está en [adr/](adr/). El estado sale del campo `status` de cada archiv
 | [0007](adr/0007-fotos-subidas-al-backend.md) | Fotos subidas al backend, con el almacenamiento detrás de una interfaz (disco local y después R2) | Vigente |
 | [0008](adr/0008-checklist-de-tipos-de-servicio-en-jsonb.md) | Plantilla de checklist de los tipos de servicio en una lista JSONB | Vigente |
 | [0009](adr/0009-valores-de-equipos-en-jsonb-y-bloqueo-de-la-categoria.md) | Valores de los datos de cada equipo en un objeto JSONB y bloqueo de la categoría al crear un equipo | Vigente |
+| [0010](adr/0010-bajas-con-ot-abiertas-y-bloqueos-al-crear-una-ot.md) | Bajas con OT abiertas y bloqueos compartidos al crear una OT | Vigente |
 
 Otras fuentes:
 

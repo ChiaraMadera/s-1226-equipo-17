@@ -1,12 +1,18 @@
 package com.fieldflow.equipos;
 
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
+
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 
 public interface EquipoRepository extends JpaRepository<Equipo, UUID> {
 
@@ -28,4 +34,22 @@ public interface EquipoRepository extends JpaRepository<Equipo, UUID> {
      * se compara tal cual, como el índice único equipos_codigo_unico (V8).
      */
     boolean existsByCodigoAndIdNot(String codigo, UUID id);
+
+    /**
+     * El equipo para darlo de baja (CU-06 S7), con bloqueo de escritura (SELECT ... FOR UPDATE, espera máxima 5 s),
+     * como {@code ClienteRepository#buscarParaModificar}.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "5000"))
+    @Query("select e from Equipo e where e.id = :id")
+    Optional<Equipo> buscarParaModificar(@Param("id") UUID id);
+
+    /**
+     * El equipo para crear una OT (CU-06 S7), con bloqueo compartido (SELECT ... FOR SHARE, espera máxima 5 s), como
+     * {@code ClienteRepository#buscarParaUsar}.
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "5000"))
+    @Query("select e from Equipo e where e.id = :id")
+    Optional<Equipo> buscarParaUsar(@Param("id") UUID id);
 }
